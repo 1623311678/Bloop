@@ -27,12 +27,13 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, type Conversation, type Message } from '../api/client';
+import { api, ApiError, type Conversation, type Message, type ToolInvocation } from '../api/client';
 
 /** SSE 事件（和后端 GenEvent 一一对应） */
 type StreamEvent =
-  | { type: 'snapshot'; text: string }
+  | { type: 'snapshot'; text: string; toolCalls: ToolInvocation[] }
   | { type: 'delta'; text: string }
+  | { type: 'tool'; call: ToolInvocation }
   | { type: 'done'; status: Message['status']; usage?: Record<string, unknown>; error?: string };
 
 export interface UseChatState {
@@ -123,9 +124,23 @@ export function useChat() {
 
           if (ev.type === 'snapshot') {
             // 覆盖，不是追加
-            next[idx] = { ...cur, content: ev.text, status: 'streaming' };
+            next[idx] = {
+              ...cur,
+              content: ev.text,
+              toolCalls: ev.toolCalls ?? [],
+              status: 'streaming',
+            };
           } else if (ev.type === 'delta') {
             next[idx] = { ...cur, content: cur.content + ev.text, status: 'streaming' };
+          } else if (ev.type === 'tool') {
+            // 按 id upsert：同一次调用会发 running 和 ok/error 两条，只更新不新增
+            const list = cur.toolCalls ?? [];
+            const at = list.findIndex((t) => t.id === ev.call.id);
+            const toolCalls =
+              at === -1
+                ? [...list, ev.call]
+                : list.map((t, i) => (i === at ? ev.call : t));
+            next[idx] = { ...cur, toolCalls, status: 'streaming' };
           } else if (ev.type === 'done') {
             next[idx] = {
               ...cur,
@@ -250,6 +265,7 @@ export function useChat() {
         clientMsgId,
         model: null,
         usage: null,
+        toolCalls: [],
         error: null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),

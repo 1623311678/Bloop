@@ -23,6 +23,29 @@ import type { ChatMsg, LLMProvider, StreamChatParams, StreamEvent } from './type
 
 const log = createLogger('llm:ollama');
 
+/**
+ * ChatMsg → Ollama 的消息结构。
+ *
+ * 三种情况要区分开，混用会直接导致模型「忘记自己调过工具」：
+ *   1. 普通消息：只发 role + content
+ *   2. 工具结果（role:'tool'）：必须带 tool_name，Ollama 靠它匹配是哪次调用
+ *   3. 模型的调用意图（assistant + toolCalls）：回灌时必须原样带回去，
+ *      否则模型上下文里就没有「我调用过某个工具」这件事
+ */
+function toOllamaMessage(m: ChatMsg): Record<string, unknown> {
+  if (m.role === 'tool') {
+    return { role: 'tool', content: m.content, tool_name: m.toolName };
+  }
+  if (m.toolCalls?.length) {
+    return {
+      role: m.role,
+      content: m.content,
+      tool_calls: m.toolCalls.map((tc) => ({ function: { name: tc.name, arguments: tc.args } })),
+    };
+  }
+  return { role: m.role, content: m.content };
+}
+
 export class OllamaProvider implements LLMProvider {
   readonly name = 'ollama';
   private readonly baseUrl: string;
@@ -46,15 +69,23 @@ export class OllamaProvider implements LLMProvider {
   async *streamChat(params: StreamChatParams): AsyncGenerator<StreamEvent, void, void> {
     const body = {
       model: this.chatModel,
-      messages: params.messages.map((m) => ({ role: m.role, content: m.content })),
+      messages: params.messages.map(toOllamaMessage),
       stream: true,
       // options 里的字段对应 Ollama 的采样参数
       options: {
         temperature: params.temperature ?? 0.7,
       },
+      // 没有工具就不带这个字段：模型看不到 tools 也就不会硬编调用
+      ...(params.tools?.length
+        ? { tools: params.tools.map((t) => ({ type: 'function', function: t })) }
+        : {}),
     };
 
-    log.debug('请求模型', { model: this.chatModel, msgCount: params.messages.length });
+    log.debug('请求模型', {
+      model: this.chatModel,
+      msgCount: params.messages.length,
+      toolCount: params.tools?.length ?? 0,
+    });
 
     let res: Response;
     try {
@@ -108,6 +139,32 @@ export class OllamaProvider implements LLMProvider {
           const delta = obj?.message?.content;
           if (typeof delta === 'string' && delta.length > 0) {
             yield { type: 'delta', text: delta };
+          }
+
+          // 模型决定调用工具：Ollama 会把整组 tool_calls 一次性给全
+          // （不像文本那样逐字流式），所以这里直接按数组解析
+          const calls = obj?.message?.tool_calls;
+          if (Array.isArray(calls)) {
+            for (const call of calls) {
+              const name = call?.function?.name;
+              if (typeof name !== 'string' || !name) continue;
+
+              // arguments 正常是对象，但有些实现会序列化成字符串，两种都兜住
+              let args: unknown = call?.function?.arguments;
+              if (typeof args === 'string') {
+                try {
+                  args = JSON.parse(args);
+                } catch {
+                  args = {};
+                }
+              }
+
+              yield {
+                type: 'tool_call',
+                name,
+                args: (args ?? {}) as Record<string, unknown>,
+              };
+            }
           }
 
           // 结束标记

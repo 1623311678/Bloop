@@ -21,6 +21,18 @@
 export type Role = 'user' | 'assistant' | 'system';
 export type MessageStatus = 'streaming' | 'complete' | 'partial' | 'error';
 
+/** 一次工具调用（和后端 repositories/types.ts 的 ToolInvocation 一致） */
+export interface ToolInvocation {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  /** running 只出现在实时事件里；落库后是 ok / error */
+  status: 'running' | 'ok' | 'error';
+  output?: string;
+  error?: string;
+  ms?: number;
+}
+
 export interface Message {
   id: string;
   conversationId: string;
@@ -31,6 +43,8 @@ export interface Message {
   clientMsgId: string | null;
   model: string | null;
   usage: Record<string, unknown> | null;
+  /** 这一轮生成里发生过的工具调用 */
+  toolCalls: ToolInvocation[];
   error: string | null;
   createdAt: string;
   updatedAt: string;

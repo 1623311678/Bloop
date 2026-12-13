@@ -17,7 +17,7 @@
 import type pg from 'pg';
 import { query, withTransaction } from '../db/pool.js';
 import { nextSeq } from './conversation.repo.js';
-import type { Message, MessageRole, MessageStatus } from './types.js';
+import type { Message, MessageRole, MessageStatus, ToolInvocation } from './types.js';
 
 /** 数据库行 → 业务对象 */
 function mapRow(row: any): Message {
@@ -32,6 +32,8 @@ function mapRow(row: any): Message {
     model: row.model,
     usage: row.usage,
     error: row.error,
+    // 老数据可能没有这个字段（迁移前写入的），兜一个空数组
+    toolCalls: (row.tool_calls as ToolInvocation[] | null) ?? [],
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };
@@ -50,6 +52,7 @@ export interface AppendMessageInput {
    */
   usage?: object | null;
   error?: string | null;
+  toolCalls?: ToolInvocation[];
 }
 
 /**
@@ -65,8 +68,8 @@ export async function appendMessageTx(
 
   const { rows } = await client.query(
     `INSERT INTO messages
-       (conversation_id, seq, role, status, content, client_msg_id, model, usage, error)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+       (conversation_id, seq, role, status, content, client_msg_id, model, usage, error, tool_calls)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
      RETURNING *`,
     [
       input.conversationId,
@@ -78,6 +81,8 @@ export async function appendMessageTx(
       input.model ?? null,
       input.usage ?? null,
       input.error ?? null,
+      // JSONB 列：node-postgres 不会自动序列化对象数组，必须手动 stringify
+      JSON.stringify(input.toolCalls ?? []),
     ],
   );
   return mapRow(rows[0]);
@@ -137,6 +142,7 @@ export async function updateMessage(
     status?: MessageStatus;
     usage?: object | null;
     error?: string | null;
+    toolCalls?: ToolInvocation[];
   },
 ): Promise<void> {
   // 用 COALESCE 实现「只更新传了的字段」，避免为每种组合写一条 SQL
@@ -146,6 +152,7 @@ export async function updateMessage(
          status     = COALESCE($3, status),
          usage      = COALESCE($4, usage),
          error      = COALESCE($5, error),
+         tool_calls = COALESCE($6, tool_calls),
          updated_at = now()
      WHERE id = $1`,
     [
@@ -154,6 +161,8 @@ export async function updateMessage(
       patch.status ?? null,
       patch.usage ?? null,
       patch.error ?? null,
+      // 传 undefined 表示「这轮不改工具记录」；传数组（哪怕是 []）才覆盖
+      patch.toolCalls === undefined ? null : JSON.stringify(patch.toolCalls),
     ],
   );
 }

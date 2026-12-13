@@ -35,7 +35,7 @@ import { createLogger } from '../lib/logger.js';
 import { errors } from '../lib/errors.js';
 import { withTransaction } from '../db/pool.js';
 import { getLLM } from '../llm/index.js';
-import type { TokenUsage } from '../llm/types.js';
+import type { ChatMsg, TokenUsage, ToolCall } from '../llm/types.js';
 import {
   appendMessageTx,
   findByClientMsgId,
@@ -45,15 +45,26 @@ import {
   updateMessage,
 } from '../repositories/message.repo.js';
 import { updateTitle } from '../repositories/conversation.repo.js';
-import type { Message } from '../repositories/types.js';
+import type { Message, ToolInvocation } from '../repositories/types.js';
 import { buildContext } from './context.service.js';
 import { buildSystemPrompt, extractAndSaveMemories } from './memory.service.js';
 import { compressIfNeededAsync } from './summary.service.js';
+import { executeTool, getToolSpecs } from '../tools/index.js';
 
 const log = createLogger('chat');
 
 /** 落库节流间隔：生成过程中至少每 500ms 把已生成内容写一次库 */
 const FLUSH_INTERVAL_MS = 500;
+
+/**
+ * Agent 循环的最大轮数。
+ *
+ * 一轮 = 模型说一次话（可能带工具调用）+ 我们把工具结果回灌。
+ * 设上限的原因：模型可能陷入「调工具 → 看到结果 → 再调同一个工具」的死循环，
+ * 没有上限就是无限的 token 账单（本地模型则是无限转风扇）。
+ * 4 轮足够覆盖「查时间 → 算数 → 作答」这种两三步的任务。
+ */
+const MAX_TOOL_STEPS = 4;
 
 /**
  * 送给前端的事件（和 routes 层的 SSE 字段一一对应）。
@@ -65,8 +76,14 @@ const FLUSH_INTERVAL_MS = 500;
  *   所以回放统一用 snapshot —— 前端语义是【覆盖】。
  */
 export type GenEvent =
-  | { type: 'snapshot'; text: string }
+  /**
+   * 回放：订阅瞬间把「已经生成的内容 + 已经发生的工具调用」一次性补给前端。
+   * 语义是【覆盖】，不是追加（刷新后文字不会重复的关键）。
+   */
+  | { type: 'snapshot'; text: string; toolCalls: ToolInvocation[] }
   | { type: 'delta'; text: string }
+  /** 工具调用状态变化：一次调用会发 running（开始）和 ok/error（结束）两条 */
+  | { type: 'tool'; call: ToolInvocation }
   | { type: 'done'; status: 'complete' | 'partial' | 'error'; usage?: TokenUsage; error?: string };
 
 /** 一个正在进行的生成任务的全部状态 */
@@ -78,6 +95,8 @@ interface GenerationState {
   query: string;
   /** 已生成的完整文本（内存中的权威版本） */
   buffer: string;
+  /** 本轮生成里发生过的工具调用（实时事件的权威版本） */
+  toolCalls: ToolInvocation[];
   status: 'streaming' | 'complete' | 'partial' | 'error';
   usage?: TokenUsage;
   error?: string;
@@ -101,6 +120,16 @@ function broadcast(state: GenerationState, ev: GenEvent): void {
       log.warn('订阅者回调异常，已忽略', { message: (err as Error).message });
     }
   }
+}
+
+/** 多轮生成要累加用量，否则工具调用那几轮的 token 就白花了 */
+function mergeUsage(a?: TokenUsage, b?: TokenUsage): TokenUsage | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return {
+    promptTokens: a.promptTokens + b.promptTokens,
+    completionTokens: a.completionTokens + b.completionTokens,
+  };
 }
 
 /** 当前模型名，写入消息表方便对比 */
@@ -208,9 +237,9 @@ export async function subscribe(
   // --- 情况 A：还在内存里 ---
   const state = activeGenerations.get(messageId);
   if (state) {
-    if (state.buffer) {
+    if (state.buffer || state.toolCalls.length > 0) {
       // 用 snapshot 语义：前端覆盖本地内容，避免刷新后文字重复
-      onEvent({ type: 'snapshot', text: state.buffer });
+      onEvent({ type: 'snapshot', text: state.buffer, toolCalls: state.toolCalls });
     }
     if (state.status !== 'streaming') {
       onEvent({
@@ -239,8 +268,8 @@ export async function subscribe(
     return () => {};
   }
 
-  if (msg.content) {
-    onEvent({ type: 'snapshot', text: msg.content });
+  if (msg.content || msg.toolCalls.length > 0) {
+    onEvent({ type: 'snapshot', text: msg.content, toolCalls: msg.toolCalls });
   }
   onEvent({
     type: 'done',
@@ -304,6 +333,7 @@ function startGeneration(input: {
   const state: GenerationState = {
     ...input,
     buffer: '',
+    toolCalls: [],
     status: 'streaming',
     abortController: new AbortController(),
     subscribers: new Set(),
@@ -333,19 +363,96 @@ async function runGeneration(state: GenerationState): Promise<void> {
     const systemPrompt = await buildSystemPrompt(state.userId, state.query);
     const ctx = await buildContext(state.conversationId, systemPrompt);
     trace.info('开始生成', { usedTokens: ctx.usedTokens, truncated: ctx.truncated });
-    const provider = getLLM();
 
-    for await (const ev of provider.streamChat({
-      messages: ctx.messages,
-      signal: state.abortController.signal,
-    })) {
-      if (ev.type === 'delta') {
-        state.buffer += ev.text;
-        broadcast(state, { type: 'delta', text: ev.text });
-        await flush(); // 内部自带节流判断
-      } else if (ev.type === 'done') {
-        state.usage = ev.usage;
+    const provider = getLLM();
+    /** 工具清单：每轮请求都带上，模型才知道自己能干什么 */
+    const tools = getToolSpecs();
+    /** 这一轮对话维护的消息数组，会随着工具执行不断变长 */
+    let messages: ChatMsg[] = ctx.messages;
+
+    // ---- Agent 循环：模型要工具就执行，把结果回灌，再问一遍 ----
+    for (let step = 0; step < MAX_TOOL_STEPS; step++) {
+      const calls: ToolCall[] = [];
+      let roundText = '';
+
+      for await (const ev of provider.streamChat({
+        messages,
+        tools,
+        signal: state.abortController.signal,
+      })) {
+        if (ev.type === 'delta') {
+          roundText += ev.text;
+          state.buffer += ev.text;
+          broadcast(state, { type: 'delta', text: ev.text });
+          await flush(); // 内部自带节流判断
+        } else if (ev.type === 'tool_call') {
+          calls.push({
+            id: `call_${state.messageId.slice(0, 8)}_${step}_${calls.length}`,
+            name: ev.name,
+            args: ev.args,
+          });
+        } else if (ev.type === 'done') {
+          state.usage = mergeUsage(state.usage, ev.usage);
+        }
       }
+
+      // 用户点了停止，或者模型这轮没想用工具 → 收工
+      if (state.abortController.signal.aborted || calls.length === 0) break;
+
+      // 最后一轮还想要工具：明确告诉模型「没有下一轮了」，逼它基于现有信息作答
+      if (step === MAX_TOOL_STEPS - 1) {
+        const note = '\n\n（已达到工具调用轮数上限，以上为当前能给出的结论。）';
+        trace.warn('达到工具调用上限', { steps: step + 1, calls: calls.length });
+        state.buffer += note;
+        broadcast(state, { type: 'delta', text: note });
+        break;
+      }
+
+      // ---- 逐个执行工具，把结果回灌给模型 ----
+      const toolMessages: ChatMsg[] = [];
+      for (const call of calls) {
+        if (state.abortController.signal.aborted) break;
+
+        const invocation: ToolInvocation = {
+          id: call.id!,
+          name: call.name,
+          args: call.args,
+          status: 'running',
+        };
+        state.toolCalls.push(invocation);
+        broadcast(state, { type: 'tool', call: invocation });
+
+        trace.info('调用工具', { name: call.name, args: call.args });
+        const result = await executeTool(call.name, call.args);
+
+        // 原地改这条记录：前端按 id upsert，不会多出一个卡片
+        invocation.status = result.ok ? 'ok' : 'error';
+        invocation.output = result.output;
+        invocation.ms = result.ms;
+        if (!result.ok) invocation.error = result.output;
+
+        broadcast(state, { type: 'tool', call: { ...invocation } });
+
+        toolMessages.push({
+          role: 'tool',
+          content: result.output,
+          toolName: call.name,
+          toolCallId: call.id,
+        });
+      }
+
+      // 工具记录立刻落库：刷新页面也能看到「它调过什么、结果是什么」
+      await updateMessage(state.messageId, {
+        content: state.buffer,
+        toolCalls: state.toolCalls,
+      });
+
+      // 关键一步：把「模型的调用意图 + 工具结果」接进上下文，再问模型一次
+      messages = [
+        ...messages,
+        { role: 'assistant', content: roundText, toolCalls: calls },
+        ...toolMessages,
+      ];
     }
 
     const aborted = state.abortController.signal.aborted;
@@ -356,6 +463,7 @@ async function runGeneration(state: GenerationState): Promise<void> {
       content: state.buffer,
       status: finalStatus,
       usage: state.usage ?? null,
+      toolCalls: state.toolCalls,
     });
 
     state.status = finalStatus;

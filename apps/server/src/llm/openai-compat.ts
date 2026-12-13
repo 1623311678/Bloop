@@ -22,9 +22,44 @@
 import { config } from '../config.js';
 import { errors } from '../lib/errors.js';
 import { createLogger } from '../lib/logger.js';
-import type { LLMProvider, StreamChatParams, StreamEvent } from './types.js';
+import type { ChatMsg, LLMProvider, StreamChatParams, StreamEvent } from './types.js';
 
 const log = createLogger('llm:openai');
+
+/** ChatMsg → OpenAI 协议消息（工具部分和 Ollama 的字段名不同） */
+function toOpenAIMessage(m: ChatMsg): Record<string, unknown> {
+  if (m.role === 'tool') {
+    return { role: 'tool', content: m.content, tool_call_id: m.toolCallId };
+  }
+  if (m.toolCalls?.length) {
+    return {
+      role: m.role,
+      content: m.content,
+      tool_calls: m.toolCalls.map((tc) => ({
+        id: tc.id,
+        type: 'function',
+        // OpenAI 协议里 arguments 必须是「JSON 字符串」，不能是对象
+        function: { name: tc.name, arguments: JSON.stringify(tc.args) },
+      })),
+    };
+  }
+  return { role: m.role, content: m.content };
+}
+
+/** 把攒好的 tool_calls 片段变成一个事件；没有函数名说明只是空壳，丢弃 */
+function toToolCallEvent(entry: { name: string; argsText: string }): StreamEvent | null {
+  if (!entry.name) return null;
+  let args: Record<string, unknown> = {};
+  if (entry.argsText.trim()) {
+    try {
+      args = JSON.parse(entry.argsText) as Record<string, unknown>;
+    } catch {
+      // 解析失败就传空对象：工具会报「缺少参数」，错误信息回灌后模型会重来
+      args = {};
+    }
+  }
+  return { type: 'tool_call', name: entry.name, args };
+}
 
 export class OpenAICompatProvider implements LLMProvider {
   readonly name = 'openai-compat';
@@ -66,9 +101,12 @@ export class OpenAICompatProvider implements LLMProvider {
         },
         body: JSON.stringify({
           model: this.chatModel,
-          messages: params.messages,
+          messages: params.messages.map(toOpenAIMessage),
           stream: true,
           temperature: params.temperature ?? 0.7,
+          ...(params.tools?.length
+            ? { tools: params.tools.map((t) => ({ type: 'function', function: t })) }
+            : {}),
         }),
         signal: params.signal,
       });
@@ -89,6 +127,14 @@ export class OpenAICompatProvider implements LLMProvider {
     let buffer = '';
     let usage: StreamEvent & { type: 'done' } = { type: 'done' };
 
+    /**
+     * OpenAI 的 tool_calls 是【按 index 分片】流式返回的：
+     *   {"tool_calls":[{"index":0,"function":{"name":"calc","arguments":"{\"expr"}}]}
+     *   {"tool_calls":[{"index":0,"function":{"arguments":"ession\":\"1+1\"}"}}]}
+     * 所以必须自己按 index 攒成完整 JSON，不能来一片算一次。
+     */
+    const pendingCalls = new Map<number, { name: string; argsText: string }>();
+
     try {
       while (true) {
         const { done, value } = await reader.read();
@@ -106,6 +152,11 @@ export class OpenAICompatProvider implements LLMProvider {
 
           const payload = line.slice(5).trim();
           if (payload === '[DONE]') {
+            for (const entry of pendingCalls.values()) {
+              const ev = toToolCallEvent(entry);
+              if (ev) yield ev;
+            }
+            pendingCalls.clear();
             yield usage;
             return;
           }
@@ -122,6 +173,20 @@ export class OpenAICompatProvider implements LLMProvider {
             yield { type: 'delta', text: delta };
           }
 
+          // 攒 tool_calls 分片
+          const fragments = obj?.choices?.[0]?.delta?.tool_calls;
+          if (Array.isArray(fragments)) {
+            for (const frag of fragments) {
+              const index = typeof frag?.index === 'number' ? frag.index : pendingCalls.size;
+              const entry = pendingCalls.get(index) ?? { name: '', argsText: '' };
+              const name = frag?.function?.name;
+              if (typeof name === 'string' && name) entry.name = name;
+              const argsText = frag?.function?.arguments;
+              if (typeof argsText === 'string') entry.argsText += argsText;
+              pendingCalls.set(index, entry);
+            }
+          }
+
           // 部分网关把用量放在最后一个 chunk 的 usage 字段
           if (obj?.usage) {
             usage = {
@@ -133,6 +198,12 @@ export class OpenAICompatProvider implements LLMProvider {
             };
           }
         }
+      }
+
+      // 流意外结束也要把攒到的调用吐出去，并兜一个 done
+      for (const entry of pendingCalls.values()) {
+        const ev = toToolCallEvent(entry);
+        if (ev) yield ev;
       }
       yield usage;
     } catch (err) {

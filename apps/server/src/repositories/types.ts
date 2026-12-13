@@ -13,6 +13,21 @@
 /** 消息角色 */
 export type MessageRole = 'user' | 'assistant' | 'system';
 
+/** 一次工具调用的记录（存 messages.tool_calls 这个 JSONB 数组） */
+export interface ToolInvocation {
+  /** 本次调用在「这一轮生成」里的唯一 ID，前端用它做 upsert */
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+  /** running 只存在于实时事件里，落库时一定是 ok / error */
+  status: 'running' | 'ok' | 'error';
+  /** 工具输出（已按字符上限截断） */
+  output?: string;
+  error?: string;
+  /** 执行耗时，前端卡片上展示 */
+  ms?: number;
+}
+
 /** 消息状态（和 schema.sql 里的 CHECK 约束一一对应） */
 export type MessageStatus = 'streaming' | 'complete' | 'partial' | 'error';
 
@@ -45,6 +60,8 @@ export interface Message {
   model: string | null;
   /** token 用量等，结构自由 */
   usage: Record<string, unknown> | null;
+  /** 这一轮生成里发生过的工具调用 */
+  toolCalls: ToolInvocation[];
   error: string | null;
   createdAt: string;
   updatedAt: string;

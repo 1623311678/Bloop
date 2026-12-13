@@ -1107,3 +1107,117 @@ button {
   .chat-wave  { height: 20px; }
   .empty-wave { height: 40px; }
 }
+
+
+/* ============================================================================
+ * 工具调用卡片（Agent 循环的可见证据）
+ * ========================================================================== */
+.tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.tool {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: 11px;
+  background: var(--bg-elev);
+  padding: 9px 12px;
+  font-size: 12.5px;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.tool--running {
+  border-left-color: var(--warn);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 14%, transparent);
+}
+
+.tool--ok {
+  border-left-color: var(--accent);
+}
+
+.tool--error {
+  border-left-color: var(--danger);
+}
+
+.tool__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tool__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  flex-shrink: 0;
+}
+
+.tool--running .tool__dot {
+  background: var(--warn);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.tool--ok .tool__dot {
+  background: var(--accent);
+}
+
+.tool--error .tool__dot {
+  background: var(--danger);
+}
+
+.tool__name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tool__id {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.tool__ms {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.tool__args {
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.tool__detail {
+  margin-top: 6px;
+}
+
+.tool__detail summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.tool__detail summary:hover {
+  color: var(--accent);
+}
+
+.tool__out {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--code-text);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

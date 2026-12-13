@@ -38,7 +38,7 @@ const envSchema = z.object({
 
   // --- Ollama 相关（本地免费方案） ---
   OLLAMA_BASE_URL: z.string().default('http://localhost:11434'),
-  OLLAMA_CHAT_MODEL: z.string().default('qwen2.5:7b'),
+  OLLAMA_CHAT_MODEL: z.string().default('qwen2.5:14b-instruct'),
   OLLAMA_EMBED_MODEL: z.string().default('bge-m3'),
 
   // --- 第三方 OpenAI 兼容网关（可选项） ---

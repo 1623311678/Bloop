@@ -87,6 +87,17 @@ CREATE TABLE IF NOT EXISTS messages (
   -- token 用量 / 耗时等元信息，结构随需求变，所以用 JSONB 而不是拆列
   usage           JSONB,
 
+  /**
+   * 本轮生成里发生过的工具调用（数组，按发生顺序）：
+   *   [{ id, name, args, status: 'ok'|'error', output, error, ms }]
+   *
+   * 为什么不单开一张 tool_calls 表：
+   *   工具调用永远跟着「那一条助手消息」走，没有跨消息的独立查询需求；
+   *   塞进 JSONB 一次读出来，既不破坏「单表 + seq」的顺序模型，
+   *   也省掉一次 JOIN。将来真要做「某工具被调用多少次」的统计时再拆表。
+   */
+  tool_calls      JSONB       NOT NULL DEFAULT '[]',
+
   -- 生成失败时的错误信息
   error           TEXT,
 
@@ -103,6 +114,9 @@ CREATE TABLE IF NOT EXISTS messages (
 -- 拉取某个会话的全部消息时走这个索引
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_seq
   ON messages (conversation_id, seq);
+
+-- 增量迁移：给已经存在的库补上工具调用列（幂等，可重复执行）
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS tool_calls JSONB NOT NULL DEFAULT '[]';
 
 -- ---------------------------------------------------------------------------
 -- 长期记忆表
