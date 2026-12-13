@@ -33,6 +33,8 @@ const SUGGESTIONS = [
 export function App() {
   const chat = useChat();
   const [memoriesOpen, setMemoriesOpen] = useState(false);
+  /** 窄屏抽屉：桌面端不生效，侧栏本来就常驻 */
+  const [navOpen, setNavOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const currentConversation = chat.conversations.find((c) => c.id === chat.currentId);
@@ -67,10 +69,25 @@ export function App() {
         onNew={() => void chat.newConversation()}
         onDelete={(id) => void chat.removeConversation(id)}
         onOpenMemories={() => setMemoriesOpen(true)}
+        open={navOpen}
+        onClose={() => setNavOpen(false)}
       />
 
       <main className="chat">
         <header className="chat__header">
+          {/* 窄屏才出现的汉堡按钮：打开会话抽屉 */}
+          <button
+            type="button"
+            className="nav-toggle"
+            onClick={() => setNavOpen(true)}
+            aria-label="打开会话列表"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <g stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                <path d="M4 7h16M4 12h16M4 17h16" />
+              </g>
+            </svg>
+          </button>
           <div className="chat__titlewrap">
             <h1 className="chat__title">{currentConversation?.title ?? '新对话'}</h1>
             <span className={`status-dot ${chat.streamingId ? 'status-dot--busy' : ''}`}>

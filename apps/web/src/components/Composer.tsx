@@ -59,7 +59,7 @@ export function Composer({ streaming, disabled, onSend, onStop, placeholder }: P
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={placeholder ?? '输入消息，Enter 发送，Shift+Enter 换行'}
+          placeholder={placeholder ?? '输入消息…'}
           rows={1}
           disabled={disabled}
         />
@@ -79,7 +79,14 @@ export function Composer({ streaming, disabled, onSend, onStop, placeholder }: P
         )}
       </div>
       <div className="composer__hint">
-        {streaming ? '模型正在输出，可继续输入下一条' : '内容由本地模型生成，可能有误'}
+        {streaming ? (
+          '模型正在输出，可继续输入下一条'
+        ) : (
+          <>
+            <span className="hint-kbd">Enter 发送 · Shift+Enter 换行 · </span>
+            内容由本地模型生成，可能有误
+          </>
+        )}
       </div>
     </div>
   );

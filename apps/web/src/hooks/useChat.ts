@@ -331,6 +331,17 @@ export function useChat() {
   /** 新建会话 */
   const newConversation = useCallback(async () => {
     closeStream();
+
+    // 已经有一条空会话（lastSeq === 0）时直接切过去，
+    // 避免每点一次「新对话」都往库里塞一条空壳
+    const blank = conversations.find((c) => c.lastSeq === 0);
+    if (blank) {
+      setCurrentId(blank.id);
+      setMessages([]);
+      setStreamingId(null);
+      return;
+    }
+
     try {
       const { conversation } = await api.createConversation();
       setConversations((prev) => [conversation, ...prev]);
@@ -340,7 +351,7 @@ export function useChat() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '新建会话失败');
     }
-  }, [closeStream]);
+  }, [closeStream, conversations]);
 
   /** 删除会话 */
   const removeConversation = useCallback(

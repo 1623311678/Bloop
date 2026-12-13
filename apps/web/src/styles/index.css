@@ -109,14 +109,14 @@ button {
  * ========================================================================== */
 
 .sidebar {
-  width: 268px;
+  width: 272px;
   flex-shrink: 0;
   background: var(--sidebar-bg);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  padding: 16px 12px;
-  gap: 12px;
+  padding: 16px 12px 14px;
+  gap: 14px;
 }
 
 .sidebar__top {
@@ -128,13 +128,36 @@ button {
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 4px;
+  gap: 9px;
+  padding: 0 2px;
 }
 
 .brand__name {
+  font-size: 15px;
   font-weight: 650;
   letter-spacing: -0.01em;
+}
+
+/* 抽屉关闭按钮：只在窄屏出现 */
+.sidebar__close {
+  display: none;
+  margin-left: auto;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sidebar__close:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 .sidebar__list {
@@ -142,9 +165,24 @@ button {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin: 0 -4px;
-  padding: 0 4px;
+  gap: 10px;
+  margin: 0 -6px;
+  padding: 0 6px 4px;
+}
+
+/* 时间分组：今天 / 昨天 / 更早 */
+.sidebar__group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sidebar__group-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-faint);
+  padding: 0 8px 5px;
 }
 
 .sidebar__empty {
@@ -153,15 +191,32 @@ button {
   padding: 8px;
 }
 
+/* 会话项：单行，标题占满剩余宽度，时间贴右 */
 .conv {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
+  gap: 8px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 9px;
   cursor: pointer;
   transition: background 0.12s ease;
-  min-height: 34px;
+}
+
+/* 选中态左侧强调条：用伪元素，避免改变行宽 */
+.conv::before {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s ease;
 }
 
 .conv:hover {
@@ -169,41 +224,60 @@ button {
 }
 
 .conv--active {
-  background: var(--bg-elev);
-  box-shadow: var(--shadow-sm);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
-.conv__main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+.conv--active::before {
+  opacity: 1;
+}
+
+.conv--active .conv__title {
+  font-weight: 600;
+}
+
+.conv--active .conv__time {
+  color: var(--accent);
+  opacity: 1;
 }
 
 .conv__title {
+  flex: 1;
+  min-width: 0;
   font-size: 13.5px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.conv__time {
-  font-size: 11px;
+/* 一条消息都没有的会话：弱化，别和真会话抢注意力 */
+.conv--empty .conv__title {
   color: var(--text-faint);
 }
 
-/* 删除按钮默认隐形，hover 才出现，避免误触 */
+.conv__time {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 删除按钮常驻占位（避免 hover 时抖动），默认透明，hover 才浮现 */
 .conv__del {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
   border: none;
+  border-radius: 5px;
   background: transparent;
   color: var(--text-faint);
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1;
-  padding: 2px 4px;
-  border-radius: 4px;
+  cursor: pointer;
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
 }
 
 .conv:hover .conv__del {
@@ -227,6 +301,32 @@ button {
   font-size: 11px;
   color: var(--text-faint);
   padding-left: 4px;
+}
+
+/* 抽屉遮罩：桌面端不渲染 */
+.scrim {
+  display: none;
+}
+
+/* 汉堡按钮：桌面隐藏，窄屏出现 */
+.nav-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-right: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+
+.nav-toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 /* ============================================================================
@@ -718,8 +818,33 @@ button {
 }
 
 .sidebar__new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   width: 100%;
-  text-align: left;
+  height: 36px;
+  padding: 0;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.sidebar__new:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  color: var(--accent);
+}
+
+.sidebar__new-plus {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
 }
 
 /* ============================================================================
@@ -858,20 +983,73 @@ button {
 }
 
 @media (max-width: 760px) {
+  /* 窄屏：侧栏从「消失」改为抽屉，汉堡按钮滑入 */
   .sidebar {
-    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 60;
+    width: min(86vw, 300px);
+    padding-bottom: 18px;
+    transform: translateX(-102%);
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
   }
+
+  .sidebar--open {
+    transform: translateX(0);
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.26);
+  }
+
+  .sidebar__close {
+    display: flex;
+  }
+
+  .nav-toggle {
+    display: inline-flex;
+  }
+
+  .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: rgba(4, 14, 20, 0.36);
+    animation: fade-in 0.18s ease;
+  }
+
+  /* 触屏没有 hover：删除按钮常驻半透明，点按区域也放大到 40px 行高 */
+  .conv {
+    height: 40px;
+  }
+
+  .conv__del {
+    opacity: 0.45;
+  }
+
   .messages,
   .composer__box {
     padding-left: 16px;
     padding-right: 16px;
   }
+
   .chat__header {
-    padding: 14px 16px 8px;
+    padding: 12px 14px 8px;
   }
+
   .composer {
     padding: 8px 16px 14px;
   }
+
+  .hint-kbd {
+    display: none;
+  }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 
 
