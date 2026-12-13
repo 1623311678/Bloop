@@ -1,0 +1,22 @@
+{
+  "name": "bloop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "企业级 Agent 对话网站（本地运行，Ollama 驱动）",
+  "workspaces": [
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev --workspace=apps/server",
+    "dev:web": "npm run dev --workspace=apps/web",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "db:migrate": "npm run migrate --workspace=apps/server",
+    "db:reset": "docker compose down -v && docker compose up -d && sleep 5 && npm run db:migrate",
+    "build": "npm run build --workspace=apps/server && npm run build --workspace=apps/web"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

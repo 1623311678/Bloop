@@ -1,0 +1,2212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Bloop · 系统设计说明书</title>
+<style>
+/* ==========================================================================
+   设计基调：蓝图感 / 编辑感
+   - 宋体系大标题 + 等宽技术标签，形成字体对比
+   - 深墨色底 + 极细格线 + 颗粒噪点
+   - 单一强调色（琥珀）+ 极少语义色
+   ========================================================================== */
+:root {
+  --bg:        #08090c;
+  --bg-soft:   #0b0d12;
+  --bg-card:   #0e1116;
+  --bg-code:   #070a0e;
+  --ink:       #c8ccd4;
+  --ink-dim:   #7d8492;
+  --ink-faint: #4c535f;
+  --accent:    #d9a441;
+  --accent-dim:rgba(217,164,65,.5);
+  --accent-bg: rgba(217,164,65,.08);
+  --line:      rgba(255,255,255,.06);
+  --line-soft: rgba(255,255,255,.035);
+  --ok:        #6fa083;
+  --warn:      #b8695c;
+  --serif: "Songti SC", "Source Han Serif SC", "Noto Serif SC", "Georgia", serif;
+  --mono: "SF Mono", "JetBrains Mono", "Menlo", ui-monospace, monospace;
+  --nav-w: 258px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { height: 100%; }
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+  font-size: 15px;
+  line-height: 1.78;
+  -webkit-font-smoothing: antialiased;
+  position: relative;
+  overflow-x: hidden;
+}
+
+/* 蓝图格线 */
+body::before {
+  content: "";
+  position: fixed; inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image:
+    linear-gradient(to right, var(--line-soft) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--line-soft) 1px, transparent 1px);
+  background-size: 72px 72px;
+  opacity: .55;
+}
+/* 极淡的琥珀光晕，给画面一点纵深 */
+body::after {
+  content: "";
+  position: fixed; inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(900px 520px at 12% -8%, rgba(217,164,65,.055), transparent 70%),
+    radial-gradient(700px 400px at 92% 108%, rgba(120,140,180,.045), transparent 70%);
+}
+/* 颗粒噪点 */
+.noise {
+  position: fixed; inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: .16;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
+}
+
+/* ---------------- 布局 ---------------- */
+.shell { display: flex; min-height: 100vh; position: relative; z-index: 2; }
+
+/* ---------------- 侧边导航 ---------------- */
+.nav {
+  width: var(--nav-w);
+  flex: none;
+  border-right: 1px solid var(--line);
+  padding: 30px 0 40px;
+  position: sticky; top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  background: linear-gradient(180deg, rgba(8,9,12,.94), rgba(8,9,12,.72));
+  backdrop-filter: blur(6px);
+}
+.nav-brand {
+  padding: 0 24px 26px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+.nav-brand .mark {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .22em;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+.nav-brand .name {
+  font-family: var(--serif);
+  font-size: 23px;
+  font-weight: 500;
+  letter-spacing: -.01em;
+  color: #e6e9ee;
+  margin-top: 6px;
+  line-height: 1.25;
+}
+.nav-brand .sub {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+  margin-top: 8px;
+  letter-spacing: .06em;
+}
+.nav-item {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 24px;
+  cursor: pointer;
+  border-left: 2px solid transparent;
+  transition: background .18s, border-color .18s;
+  user-select: none;
+}
+.nav-item:hover { background: rgba(255,255,255,.025); }
+.nav-item.active { border-left-color: var(--accent); background: var(--accent-bg); }
+.nav-item .num {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  width: 16px;
+  flex: none;
+}
+.nav-item.active .num { color: var(--accent); }
+.nav-item .label {
+  font-size: 13.5px;
+  color: var(--ink-dim);
+  letter-spacing: .01em;
+}
+.nav-item.active .label { color: #e8ebf0; }
+.nav-foot {
+  margin-top: 26px;
+  padding: 16px 24px 0;
+  border-top: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-faint);
+  line-height: 2;
+}
+.nav-foot b { color: var(--ink-dim); font-weight: 400; }
+
+/* ---------------- 主体 ---------------- */
+.main { flex: 1; min-width: 0; padding: 0 0 90px; }
+.page { display: none; max-width: 1000px; padding: 64px 68px 0; margin: 0 auto; }
+.page.on { display: block; animation: rise .32s ease both; }
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* 页头 */
+.page-head { margin-bottom: 46px; position: relative; }
+.page-kicker {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .24em;
+  text-transform: uppercase;
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.page-kicker::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  max-width: 140px;
+  background: linear-gradient(90deg, var(--accent-dim), transparent);
+}
+h1.page-title {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: clamp(34px, 4.4vw, 52px);
+  line-height: 1.12;
+  letter-spacing: -.025em;
+  color: #edeff3;
+  margin: 18px 0 0;
+}
+.page-lead {
+  margin-top: 16px;
+  font-size: 15px;
+  color: var(--ink-dim);
+  max-width: 680px;
+}
+.page-lead em {
+  font-style: normal;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: .92em;
+}
+
+/* 章节 */
+h2 {
+  font-family: var(--serif);
+  font-size: 25px;
+  font-weight: 500;
+  letter-spacing: -.01em;
+  color: #e2e5ea;
+  margin: 54px 0 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+h2 .sn {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  letter-spacing: .1em;
+}
+h3 {
+  font-size: 16px;
+  font-weight: 600;
+  color: #dcdfe5;
+  margin: 30px 0 10px;
+  letter-spacing: .01em;
+}
+p { margin: 12px 0; }
+p.note { color: var(--ink-dim); font-size: 14px; }
+a { color: var(--accent); text-decoration: none; border-bottom: 1px solid var(--accent-dim); }
+
+code {
+  font-family: var(--mono);
+  font-size: .875em;
+  background: rgba(255,255,255,.045);
+  padding: 1.5px 5px;
+  border-radius: 3px;
+  color: #dfe3e9;
+}
+pre {
+  background: var(--bg-code);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent-dim);
+  border-radius: 4px;
+  padding: 16px 18px;
+  overflow-x: auto;
+  margin: 14px 0;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: #a8b0bb;
+}
+pre .cm { color: var(--ink-faint); }
+pre .kw { color: #c99f68; }
+pre .st { color: #8fa2b8; }
+
+/* 表格 */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0 6px;
+  font-size: 13.5px;
+}
+th {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  text-align: left;
+  padding: 0 12px 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  white-space: nowrap;
+}
+td {
+  padding: 9px 12px 9px 0;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+  color: var(--ink);
+}
+td:first-child { white-space: nowrap; }
+td code { background: none; padding: 0; color: var(--accent); font-size: 12.5px; }
+td .t { font-family: var(--mono); font-size: 11.5px; color: #8ea0b5; }
+td .d { color: var(--ink-dim); font-size: 12.5px; }
+tr:hover td { background: rgba(255,255,255,.012); }
+
+/* 小卡片网格 */
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 18px 0; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 18px 0; }
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 16px 18px;
+  position: relative;
+}
+.card .k {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.card .v {
+  font-family: var(--serif);
+  font-size: 22px;
+  color: #e4e7ec;
+  margin-top: 4px;
+  letter-spacing: -.01em;
+}
+.card .s { font-size: 12px; color: var(--ink-dim); margin-top: 4px; }
+
+/* 标签 */
+.tag {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .08em;
+  padding: 2px 7px;
+  border-radius: 2px;
+  border: 1px solid var(--line);
+  color: var(--ink-dim);
+  margin-right: 6px;
+  text-transform: uppercase;
+}
+.tag.a { color: var(--accent); border-color: var(--accent-dim); background: var(--accent-bg); }
+.tag.ok { color: var(--ok); border-color: rgba(111,160,131,.35); }
+.tag.warn { color: var(--warn); border-color: rgba(184,105,92,.35); }
+
+/* 流程 */
+.flow { margin: 20px 0; }
+.flow-step {
+  display: grid;
+  grid-template-columns: 46px 1fr;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.flow-step .n {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-faint);
+  padding-top: 2px;
+}
+.flow-step .t { font-size: 13.5px; color: var(--ink); }
+.flow-step .t b { color: #e6e9ee; font-weight: 600; }
+.flow-step .t code { font-size: 12px; }
+
+/* 分层架构图 */
+.layers { margin: 22px 0; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.layer {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  display: flex; align-items: baseline; gap: 18px;
+  background: linear-gradient(90deg, rgba(255,255,255,.018), transparent);
+}
+.layer:last-child { border-bottom: 0; }
+.layer .lt {
+  font-family: var(--mono);
+  font-size: 6.5px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--accent);
+  width: 86px; flex: none;
+  font-size: 10px;
+}
+.layer .lc { font-size: 13px; color: var(--ink-dim); }
+.layer .lc b { color: #dde1e7; font-weight: 500; }
+
+/* 调用方向箭头 */
+.arrow-down { text-align: center; color: var(--ink-faint); font-family: var(--mono); font-size: 11px; letter-spacing: .3em; margin: -6px 0; }
+
+ul.plain { list-style: none; margin: 12px 0; }
+ul.plain li {
+  padding: 7px 0 7px 16px;
+  position: relative;
+  font-size: 14px;
+  color: var(--ink-dim);
+  border-bottom: 1px solid var(--line-soft);
+}
+ul.plain li::before {
+  content: "—";
+  position: absolute; left: 0;
+  color: var(--accent-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+ul.plain li b { color: #dfe3e9; font-weight: 500; }
+
+/* 提示条 */
+.callout {
+  border-left: 2px solid var(--accent);
+  background: var(--accent-bg);
+  padding: 12px 16px;
+  font-size: 13.5px;
+  color: var(--ink-dim);
+  margin: 18px 0;
+  border-radius: 0 3px 3px 0;
+}
+.callout b { color: #e8e2d5; font-weight: 500; }
+.callout.bad { border-left-color: var(--warn); background: rgba(184,105,92,.07); }
+.callout.good { border-left-color: var(--ok); background: rgba(111,160,131,.07); }
+
+/* 对比双栏 */
+.vs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+  margin: 18px 0;
+}
+.vs__col:first-child { background: rgba(184,105,92,.055); border-right: 1px solid var(--line); }
+.vs__col:last-child  { background: rgba(111,160,131,.055); }
+.vs__col p { font-size: 12.5px; color: var(--ink-dim); margin: 0 0 7px; line-height: 1.7; }
+.vs__col p:last-child { margin-bottom: 0; }
+.vs__col .vs__k { margin-bottom: 10px; }
+@media (max-width: 760px) {
+  .vs { grid-template-columns: 1fr; }
+  .vs__col:first-child { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+
+/* 页脚页码 */
+.page-foot {
+  margin-top: 70px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  letter-spacing: .08em;
+}
+.page-foot .nx { cursor: pointer; color: var(--ink-dim); }
+.page-foot .nx:hover { color: var(--accent); }
+
+/* 顶部文档标记 */
+.docmark {
+  position: fixed;
+  top: 26px; right: 32px;
+  z-index: 5;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .2em;
+  color: var(--ink-faint);
+  text-transform: uppercase;
+  text-align: right;
+  pointer-events: none;
+}
+.docmark b { display: block; color: var(--ink-dim); font-weight: 400; letter-spacing: .12em; margin-top: 3px; }
+
+/* 响应式 */
+@media (max-width: 900px) {
+  .shell { flex-direction: column; }
+  .nav {
+    width: 100%; height: auto; position: relative;
+    border-right: 0; border-bottom: 1px solid var(--line);
+    display: block;
+    padding: 14px 16px 10px;
+  }
+  .nav-brand { border: 0; margin: 0 0 10px; padding: 0; }
+  .nav-brand .name { font-size: 19px; margin-top: 2px; }
+  #navlist { display: flex; flex-wrap: wrap; gap: 2px; }
+  .nav-item { padding: 5px 9px; border-left: 0; border-bottom: 2px solid transparent; gap: 7px; }
+  .nav-item.active { border-left-color: transparent; border-bottom-color: var(--accent); }
+  .nav-item .label { font-size: 12.5px; }
+  .nav-foot { display: none; }
+  .page { padding: 36px 22px 0; }
+  .grid2, .grid3 { grid-template-columns: 1fr; }
+  .docmark { display: none; }
+  pre { font-size: 11.5px; padding: 12px 14px; }
+  table { font-size: 12.5px; }
+  td { padding: 8px 8px 8px 0; }
+}
+/* 极窄屏（手机）：放开单元格不换行限制，避免表格撑出横向溢出 */
+@media (max-width: 520px) {
+  th, td:first-child { white-space: normal; }
+  table { width: 100%; }
+  code { word-break: break-word; }
+  td, td.t, td.d { word-break: break-word; overflow-wrap: anywhere; }
+}
+</style>
+</head>
+<body>
+<div class="noise"></div>
+<div class="docmark">BLOOP · SYSTEM DESIGN<b>LOCAL / OFFLINE · 2026-12-12</b></div>
+
+<div class="shell">
+  <aside class="nav">
+    <div class="nav-brand">
+      <div class="mark">SYSTEM DESIGN DOC</div>
+      <div class="name">Bloop</div>
+      <div class="sub">本地部署 · 全离线 · 三层记忆</div>
+    </div>
+    <nav id="navlist">
+      <div class="nav-item active" data-page="0"><span class="num">00</span><span class="label">系统全景</span></div>
+      <div class="nav-item" data-page="1"><span class="num">01</span><span class="label">快速开始</span></div>
+      <div class="nav-item" data-page="2"><span class="num">02</span><span class="label">数据库设计</span></div>
+      <div class="nav-item" data-page="3"><span class="num">03</span><span class="label">服务端设计</span></div>
+      <div class="nav-item" data-page="4"><span class="num">04</span><span class="label">chat.service 逐方法</span></div>
+      <div class="nav-item" data-page="5"><span class="num">05</span><span class="label">SSE 深潜</span></div>
+      <div class="nav-item" data-page="6"><span class="num">06</span><span class="label">前端设计</span></div>
+      <div class="nav-item" data-page="7"><span class="num">07</span><span class="label">设计决策与取舍</span></div>
+      <div class="nav-item" data-page="8"><span class="num">08</span><span class="label">缺口与演进</span></div>
+    </nav>
+    <div class="nav-foot">
+      <div style="margin-bottom:12px;color:var(--ink-faint);letter-spacing:.04em;">按 ← → 或 ↑ ↓ 翻页</div>
+      <b>FRONTEND</b> React 19 · Vite 6<br/>
+      <b>SERVER</b> Fastify 5 · Node 20<br/>
+      <b>DB</b> PostgreSQL 17 · pgvector<br/>
+      <b>LLM</b> Ollama qwen2.5:7b / bge-m3
+    </div>
+  </aside>
+
+  <main class="main">
+
+    <!-- ================= 00 全景 ================= -->
+    <section class="page on" data-page="0">
+      <header class="page-head">
+        <div class="page-kicker">OVERVIEW · 00</div>
+        <h1 class="page-title">一个完全离线的<br/>对话 Agent 系统</h1>
+        <p class="page-lead">前端、服务端、数据库三层各自独立演进，中间靠 HTTP 与 SSE 解耦。单用户本地运行，但所有隔离维度都按多用户预留。本篇是其余四个章节的索引。</p>
+      </header>
+
+      <h2><span class="sn">0.1</span>技术栈与运行形态</h2>
+      <div class="grid3">
+        <div class="card"><div class="k">FRONTEND</div><div class="v">React 19</div><div class="s">Vite 6 · TS · 纯 CSS，无 UI 库</div></div>
+        <div class="card"><div class="k">SERVER</div><div class="v">Fastify 5</div><div class="s">Node 20 · TypeScript · 三层分层</div></div>
+        <div class="card"><div class="k">DATABASE</div><div class="v">PG 17</div><div class="s">+ pgvector，Docker，端口 5433</div></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><div class="k">MODEL · CHAT</div><div class="v">qwen2.5:7b</div><div class="s">Ollama 本地推理，零成本、不联网</div></div>
+        <div class="card"><div class="k">MODEL · EMBED</div><div class="v">bge-m3</div><div class="s">1024 维，供长期记忆语义检索</div></div>
+      </div>
+
+      <h2><span class="sn">0.2</span>四层调用链路与依赖方向</h2>
+      <div class="layers">
+        <div class="layer"><span class="lt">PRESENT</span><span class="lc"><b>apps/web</b> — 会话侧栏 / 消息流 / 输入框 / 记忆抽屉。只通过 <code>api/client.ts</code> 说话，不持有任何历史真相</span></div>
+        <div class="layer"><span class="lt">HTTP</span><span class="lc">REST 13 条路由 + SSE <code>text/event-stream</code>。写请求立即返回，流式内容走独立订阅</span></div>
+        <div class="layer"><span class="lt">DOMAIN</span><span class="lc"><b>services/</b> — chat 编排 / context 预算 / summary 摘要 / memory 抽取。只调 repositories，不写 SQL</span></div>
+        <div class="layer"><span class="lt">DATA</span><span class="lc"><b>repositories/</b> — 唯一的 SQL 所在地。3 张表、28 个字段</span></div>
+      </div>
+      <p class="note">约束：上层可以调下层，下层绝不反向依赖。所以「换模型」只动 <code>llm/</code>，「换数据库」只动 <code>repositories/</code>。</p>
+
+      <h2><span class="sn">0.3</span>一次提问的完整时序</h2>
+      <div class="flow">
+        <div class="flow-step"><span class="n">01</span><span class="t"><b>前端</b> 只发 <code>content</code> + <code>clientMsgId</code>，<em>不发任何历史</em></span></div>
+        <div class="flow-step"><span class="n">02</span><span class="t"><b>后端</b> 事务内 <code>nextSeq</code> 拿号 → 插入用户消息 → 插入助手占位行（<code>status=streaming</code>）</span></div>
+        <div class="flow-step"><span class="n">03</span><span class="t"><b>后端</b> 立即返回 <code>{ userMessage, assistantMessage }</code>，HTTP 到此结束</span></div>
+        <div class="flow-step"><span class="n">04</span><span class="t"><b>后端</b> 后台启动生成任务，登记进 <code>activeGenerations</code>（key = messageId）</span></div>
+        <div class="flow-step"><span class="n">05</span><span class="t"><b>前端</b> 用返回的 <code>assistantMessage.id</code> 建 <code>EventSource</code> 订阅 <code>/api/messages/:id/stream</code></span></div>
+        <div class="flow-step"><span class="n">06</span><span class="t"><b>后端</b> 组装上下文：人设 + 长期记忆 + 中期摘要 + 预算内原文 → 请求 Ollama</span></div>
+        <div class="flow-step"><span class="n">07</span><span class="t"><b>后端</b> 边收边推 <code>delta</code> 事件，同时每 500ms 节流落库一次</span></div>
+        <div class="flow-step"><span class="n">08</span><span class="t"><b>前端</b> 收到 <code>delta</code> 追加到气泡；<code>done</code> 后关闭连接</span></div>
+        <div class="flow-step"><span class="n">09</span><span class="t"><b>后端</b> 异步触发摘要压缩判断 + 长期记忆抽取（不阻塞响应）</span></div>
+      </div>
+      <div class="callout"><b>最容易被误解的一点：</b>「短期记忆」不是某个越存越长的字段。每轮只是 INSERT 两行，行数线性增长，<code>content</code> 长度永远等于那条消息本身。</div>
+
+      <h2><span class="sn">0.4</span>当前真实数据（本文档写作时实测）</h2>
+      <table>
+        <thead><tr><th>指标</th><th>实测值</th><th>含义</th></tr></thead>
+        <tbody>
+          <tr><td class="t">会话数</td><td class="t">6</td><td class="d">其中 1 个是刚创建、还没说话的空会话</td></tr>
+          <tr><td class="t">消息行数</td><td class="t">34</td><td class="d">最长会话 20 条，恰好触发了中期摘要（覆盖到 seq=12）</td></tr>
+          <tr><td class="t">长期记忆</td><td class="t">2</td><td class="d">「住在杭州/北京工作」「做 Gulu App」</td></tr>
+          <tr><td class="t">数据库体积</td><td class="t">8,190 kB</td><td class="d">含 pgvector 索引预分配开销</td></tr>
+          <tr><td class="t">上下文用量</td><td class="t">482 / 6000</td><td class="d">预算仅用 8%，约 20 轮后才开始 truncated</td></tr>
+        </tbody>
+      </table>
+
+      <div class="page-foot"><span>01 / 09 · OVERVIEW</span><span class="nx" data-goto="1">快速开始 →</span></div>
+    </section>
+
+
+    <!-- ================= 01 快速开始 ================= -->
+    <section class="page" data-page="1">
+      <header class="page-head">
+        <div class="page-kicker">SETUP · 01</div>
+        <h1 class="page-title">把它跑起来：<br/>从空机器到能对话</h1>
+        <p class="page-lead">这是一个<em>纯本地、零成本、全离线</em>的项目，但「能跑」和「跑得好」之间隔着三样东西：一个向量数据库、两个本地模型、一份校验过的配置。<em>按顺序做五步</em>，十分钟内就能在浏览器里发出第一条消息。</p>
+      </header>
+
+      <h2><span class="sn">1.1</span>前置条件：三样工具</h2>
+      <table>
+        <thead><tr><th>工具</th><th>版本 / 说明</th><th>为什么需要</th><th>验证命令</th></tr></thead>
+        <tbody>
+          <tr><td class="t">Node.js</td><td class="d">≥ 20（<code>package.json</code> 的 <code>engines</code> 强约束）</td><td class="d">前端 Vite + 后端 tsx 运行时</td><td class="d"><code>node -v</code></td></tr>
+          <tr><td class="t">Docker</td><td class="d">任意近期版本（或 OrbStack）</td><td class="d">跑 PostgreSQL 17 + pgvector 容器</td><td class="d"><code>docker info</code></td></tr>
+          <tr><td class="t">Ollama</td><td class="d">最新版，本地常驻 <code>:11434</code></td><td class="d">提供对话模型 + 向量模型</td><td class="d"><code>ollama list</code></td></tr>
+        </tbody>
+      </table>
+      <div class="callout"><b>不需要的东西：</b>不需要 API Key、不需要联网、不需要公司内网、不需要 GPU（7B 模型在无独显的机器上也能跑，只是慢一点）。README 里那句「完全离线」是字面意思。</div>
+
+      <h2><span class="sn">1.2</span>五步启动</h2>
+      <div class="flow">
+        <div class="flow-step"><span class="n">1</span><span class="t"><b>拉模型</b> —— <code>ollama pull qwen2.5:7b</code>（对话）+ <code>ollama pull bge-m3</code>（向量），约 6GB 下载</span></div>
+        <div class="flow-step"><span class="n">2</span><span class="t"><b>配环境</b> —— <code>cp .env.example .env</code>，默认值即可开跑</span></div>
+        <div class="flow-step"><span class="n">3</span><span class="t"><b>建库</b> —— <code>npm run db:up</code> 起容器，<code>npm run db:migrate</code> 建三张表</span></div>
+        <div class="flow-step"><span class="n">4</span><span class="t"><b>装依赖</b> —— 根目录 <code>npm install</code>（workspaces 一次装完前后端）</span></div>
+        <div class="flow-step"><span class="n">5</span><span class="t"><b>起两端</b> —— 两个终端分别 <code>npm run dev:server</code> / <code>npm run dev:web</code></span></div>
+      </div>
+      <pre><span class="cm"># 完整命令序列（自上而下照抄即可）</span>
+ollama pull qwen2.5:7b           <span class="cm"># 对话模型，约 4.7 GB</span>
+ollama pull bge-m3               <span class="cm"># 向量模型，约 1.2 GB</span>
+
+cp .env.example .env             <span class="cm"># 默认配置就能跑，无需改</span>
+
+npm install                      <span class="cm"># 根目录执行，workspaces 装前后端</span>
+npm run db:up                    <span class="cm"># docker compose up -d，起 Postgres+pgvector</span>
+npm run db:migrate               <span class="cm"># 执行 schema.sql，建表 + 校验 vector 扩展</span>
+
+<span class="cm"># 终端 A</span>
+npm run dev:server               <span class="cm"># 后端 → http://localhost:8787</span>
+<span class="cm"># 终端 B</span>
+npm run dev:web                  <span class="cm"># 前端 → http://localhost:5173</span></pre>
+      <p class="note">打开 <b>http://localhost:5173</b> 即可。首次启动会自动建一个空会话，不用手动「新建」。</p>
+
+      <h2><span class="sn">1.3</span>模型准备：为什么是两个模型</h2>
+      <table>
+        <thead><tr><th>模型</th><th>体积</th><th>角色</th><th>用在哪</th></tr></thead>
+        <tbody>
+          <tr><td class="t">qwen2.5:7b</td><td class="t">4.7 GB</td><td class="d">对话（生成）</td><td class="d">每轮 <code>streamChat()</code> 流式吐字；也用于记忆摘要、事实抽取</td></tr>
+          <tr><td class="t">bge-m3</td><td class="t">1.2 GB</td><td class="d">向量（embedding）</td><td class="d">把记忆文本转成 1024 维向量，存 pgvector，每轮召回 Top-K</td></tr>
+        </tbody>
+      </table>
+      <div class="callout good"><b>两个模型各司其职：</b>对话模型负责「说人话」，向量模型负责「记住你是谁」。没有 bge-m3，长期记忆就退化成关键词匹配；没有 qwen2.5:7b，整个网站就没有回复。两者都通过 <code>ollama pull</code> 下载，本地运行、不花钱。</div>
+      <pre><span class="cm"># 确认模型就绪（NAME 列应包含下面两个）</span>
+$ ollama list
+NAME            ID              SIZE      MODIFIED
+qwen2.5:7b      845dbda0ea48    4.7 GB    ...
+bge-m3:latest   790764642607    1.2 GB    ...
+
+<span class="cm"># 直接探活 Ollama 服务本身</span>
+$ curl http://localhost:11434/api/tags    <span class="cm"># 返回 JSON 模型清单</span></pre>
+      <p class="note">Ollama 默认随桌面端常驻。如果 <code>ollama list</code> 报连接失败，先确认 App 已启动（macOS：<code>open -a Ollama</code>），或手动 <code>ollama serve</code>。</p>
+
+      <h2><span class="sn">1.4</span>环境变量：13 项，全部有默认值</h2>
+      <p class="note">配置在 <code>apps/server/src/config.ts</code> 用 <b>zod</b> 一次性校验：缺必填项会在启动瞬间 <code>process.exit(1)</code>，而不是等第一条消息才崩。绝大多数默认值都不用改。</p>
+      <table>
+        <thead><tr><th>变量</th><th>默认值</th><th>作用</th></tr></thead>
+        <tbody>
+          <tr><td class="t">NODE_ENV</td><td class="t">development</td><td class="d">development / production / test</td></tr>
+          <tr><td class="t">SERVER_PORT</td><td class="t">8787</td><td class="d">后端监听端口</td></tr>
+          <tr><td class="t">DATABASE_URL</td><td class="t">postgres://…@localhost:<b>5433</b>/agent_chat</td><td class="d">注意端口是 5433，不是默认 5432（见 1.5）</td></tr>
+          <tr><td class="t">LLM_PROVIDER</td><td class="t">ollama</td><td class="d">ollama / openai-compat，决定用哪个模型实现</td></tr>
+          <tr><td class="t">OLLAMA_BASE_URL</td><td class="t">http://localhost:11434</td><td class="d">Ollama 服务地址</td></tr>
+          <tr><td class="t">OLLAMA_CHAT_MODEL</td><td class="t">qwen2.5:7b</td><td class="d">对话模型名</td></tr>
+          <tr><td class="t">OLLAMA_EMBED_MODEL</td><td class="t">bge-m3</td><td class="d">向量模型名</td></tr>
+          <tr><td class="t">OPENAI_BASE_URL<br/>OPENAI_API_KEY<br/>OPENAI_CHAT_MODEL<br/>OPENAI_EMBED_MODEL</td><td class="t">空</td><td class="d">仅 <code>LLM_PROVIDER=openai-compat</code> 时生效，可选（见 1.6）</td></tr>
+          <tr><td class="t">CONTEXT_TOKEN_BUDGET</td><td class="t">6000</td><td class="d">每轮历史部分 token 预算，超出走摘要压缩</td></tr>
+        </tbody>
+      </table>
+
+      <h2><span class="sn">1.5</span>端口拓扑：四个端口不要打架</h2>
+      <pre>浏览器
+  │  http://localhost:5173            <span class="cm">// 前端 Vite dev server</span>
+  │      └─ /api/* 由 vite proxy 转发 → localhost:8787   <span class="cm">// 同源，无跨域</span>
+  ▼
+后端 Fastify :8787
+  ├─→ PostgreSQL :5433                 <span class="cm">// 故意用 5433，避开本机可能已有的 5432</span>
+  └─→ Ollama    :11434                 <span class="cm">// /api/chat (NDJSON) + /api/embed</span></pre>
+      <div class="callout"><b>为什么数据库映射到 5433？</b>很多人本机已经装过 Postgres（占着 5432）。<code>docker-compose.yml</code> 把容器内 5432 映射到宿主 5433，从根上避免冲突。所以 <code>DATABASE_URL</code> 里的端口必须是 5433，两处要一致。</div>
+
+      <h2><span class="sn">1.6</span>换模型：改 .env 四行，代码零改动</h2>
+      <p class="note">模型层是<b>策略模式</b>：<code>LLMProvider</code> 接口只有 <code>streamChat()</code> 和 <code>embed()</code> 两个方法，Ollama 与任意 OpenAI 兼容网关各自实现它，业务代码只认接口、不认实现。想换成智谱 / 硅基流动 / OpenRouter / DeepSeek，只改 <code>.env</code>：</p>
+      <pre><span class="cm"># .env —— 只改这几行</span>
+LLM_PROVIDER=openai-compat
+OPENAI_BASE_URL=https://open.bigmodel.cn/api/paas/v4   <span class="cm">// 举例：智谱</span>
+OPENAI_API_KEY=你的key
+OPENAI_CHAT_MODEL=glm-4.5-flash
+OPENAI_EMBED_MODEL=embedding-3                         <span class="cm">// 向量模型（用于记忆）</span></pre>
+      <div class="vs">
+        <div class="vs__col" style="padding:14px 18px;">
+          <div class="vs__k" style="color:var(--ok);font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;">本地 Ollama（默认）</div>
+          <p>完全离线、零成本、数据不出本机</p>
+          <p>需下载 ~6GB 模型，7B 速度取决于机器</p>
+        </div>
+        <div class="vs__col" style="padding:14px 18px;">
+          <div class="vs__k" style="color:var(--warn);font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;">第三方网关</div>
+          <p>不用下模型、响应更快、可用更大模型</p>
+          <p>需要网络与 API Key，数据会离开本机</p>
+        </div>
+      </div>
+
+      <h2><span class="sn">1.7</span>数据库：起 / 迁移 / 重置</h2>
+      <table>
+        <thead><tr><th>命令</th><th>做什么</th><th>数据</th></tr></thead>
+        <tbody>
+          <tr><td class="t">npm run db:up</td><td class="d">docker compose up -d，起 Postgres+pgvector（named volume <code>pgdata</code> 持久化）</td><td class="d">保留</td></tr>
+          <tr><td class="t">npm run db:migrate</td><td class="d">整段执行 <code>schema.sql</code>（全是 <code>IF NOT EXISTS</code>，可重复跑）并校验 vector 扩展</td><td class="d">保留</td></tr>
+          <tr><td class="t">npm run db:down</td><td class="d">停容器</td><td class="d">保留</td></tr>
+          <tr><td class="t">npm run db:reset</td><td class="d"><code>down -v</code> + 重建 + 迁移，等于回到全新状态</td><td class="d"><b>清空</b></td></tr>
+        </tbody>
+      </table>
+      <div class="callout good"><b>迁移刻意做得很「笨」：</b>没有版本表、没有 diff 引擎，就是把幂等的 <code>schema.sql</code> 再执行一遍。本地项目够用且零学习成本；真要做已有列的类型演进，再换 <code>node-pg-migrate</code> / Prisma Migrate。</div>
+
+      <h2><span class="sn">1.8</span>后端启动顺序（有讲究）</h2>
+      <pre>main()
+ ├─ 1. getLLM()                  <span class="cm">// 预热 provider：配置有问题立刻退出，不等第一个用户</span>
+ ├─ 2. recoverStaleGenerations()  <span class="cm">// 收尸：上次崩溃遗留的 streaming → error</span>
+ ├─ 3. buildApp()                 <span class="cm">// CORS + 请求日志 + 统一错误处理 + 路由装配</span>
+ └─ 4. app.listen(8787)           <span class="cm">// 开始在 0.0.0.0 监听</span>
+        └─ 注册 SIGINT/SIGTERM → 先停接新请求，再 closePool() 优雅退出</pre>
+      <p class="note">「预热模型」放在最前，是为了让配置错误在启动阶段就暴露；「收尸」放在监听之前，保证服务对外可用时数据库里没有任何假的「生成中」。</p>
+
+      <h2><span class="sn">1.9</span>确认跑起来 &amp; 常见问题</h2>
+      <pre><span class="cm"># 后端活着（返回 { ok: true, ts }）</span>
+curl http://localhost:8787/api/health
+
+<span class="cm"># 根路径会列出所有端点，确认路由都挂上了</span>
+curl http://localhost:8787/</pre>
+      <table>
+        <thead><tr><th>现象</th><th>原因 / 解法</th></tr></thead>
+        <tbody>
+          <tr><td class="t">连不上数据库</td><td class="d">Docker 没起：OrbStack 先 <code>open -a OrbStack</code> 等变绿；<code>docker ps</code> 应能看到 <code>agent-chat-db</code></td></tr>
+          <tr><td class="t">端口 5433 被占用</td><td class="d">改 <code>docker-compose.yml</code> 的映射与 <code>DATABASE_URL</code>，两处保持一致</td></tr>
+          <tr><td class="t">模型不存在</td><td class="d"><code>ollama pull</code> 对应模型；或把 <code>OLLAMA_*_MODEL</code> 改成 <code>ollama list</code> 里已有的</td></tr>
+          <tr><td class="t">迁移报 vector 未启用</td><td class="d">镜像用错了，必须是 <code>pgvector/pgvector:pg17</code></td></tr>
+          <tr><td class="t">前端请求 404</td><td class="d">后端没起或端口不是 8787；<code>vite.config.ts</code> 的 proxy target 要与之匹配</td></tr>
+        </tbody>
+      </table>
+
+      <h2><span class="sn">1.10</span>生产构建 &amp; 测试现状</h2>
+      <p class="note">开发时用 <code>dev:*</code> 热更新即可；要部署成「静态前端 + 常驻后端」时，用生产构建。</p>
+      <pre><span class="cm"># 构建（根目录，前后端一起）</span>
+npm run build
+<span class="cm">#   apps/server/dist/   后端编译产物（tsc 编译 ESM）</span>
+<span class="cm">#   apps/web/dist/      前端静态资源（vite build，tsc --noEmit 先做类型检查）</span>
+
+<span class="cm"># 启动生产后端（--env-file 指向根目录 .env，路径在 server 的 start 脚本里写死）</span>
+npm run start --workspace=apps/server
+
+<span class="cm"># 前端 dist 交给任意静态服务器；nginx 反代 /api → :8787 时，SSE 必须配三项：</span>
+<span class="cm">#   proxy_buffering off;            // 否则流式被攒批，「一句话等半天才整段出现」</span>
+<span class="cm">#   proxy_read_timeout 3600s;       // 长连接别被默认 60s 掐断</span>
+<span class="cm">#   proxy_http_version 1.1;         // HTTP/1.1 连接复用，SSE 更稳</span></pre>
+      <div class="callout"><b>测试现状：0 个自动化测试。</b>这个项目靠「手动全链路实测」验收（见第 08 页 DECISIONS 的「验收清单」）。若要工程化，优先补两块最容易回归的单测：① <code>chat.service.subscribe()</code> 的三种订阅状态（内存命中 / 已落库 / 僵尸残留）；② <code>snapshot</code> vs <code>delta</code> 的防重复语义。</div>
+
+      <div class="page-foot"><span>02 / 09 · SETUP</span><span class="nx" data-goto="2">数据库设计 →</span></div>
+    </section>
+
+    <!-- ================= 02 数据库 ================= -->
+    <section class="page" data-page="2">
+      <header class="page-head">
+        <div class="page-kicker">DATA MODEL · 02</div>
+        <h1 class="page-title">三张表，<br/>二十八个字段</h1>
+        <p class="page-lead">刻意保持极简：<em>3 张表</em>覆盖会话、消息、长期记忆。所有「会话内顺序」用整数 <code>seq</code>，不用时间戳；所有幂等用唯一索引兜住；大字段用 <code>TEXT</code> 不设长度。</p>
+      </header>
+
+      <h2><span class="sn">2.1</span>实体关系</h2>
+      <div class="layers">
+        <div class="layer"><span class="lt">1 : 1</span><span class="lc"><b>user</b>（隐式，当前固定 <code>'local-user'</code>）→ <b>conversations</b> 一对多，靠 <code>user_id</code> 关联</span></div>
+        <div class="layer"><span class="lt">1 : N</span><span class="lc"><b>conversations</b> → <b>messages</b>，靠 <code>conversation_id</code>，外键 <code>ON DELETE CASCADE</code></span></div>
+        <div class="layer"><span class="lt">1 : N</span><span class="lc"><b>user</b> → <b>memories</b>，靠 <code>user_id</code>。<em>不挂在会话下</em>，故跨会话共享</span></div>
+      </div>
+      <div class="callout"><b>隔离维度不同是设计核心：</b>短期 / 中期记忆按 <code>conversation_id</code> 隔离（换会话就没），长期记忆按 <code>user_id</code> 隔离（跨会话一直在）。<code>memories.conversation_id</code> 只是溯源标记，不参与隔离。</div>
+
+      <h2><span class="sn">2.2</span>conversations · 会话表 · 8 字段</h2>
+      <table>
+        <thead><tr><th>字段</th><th>类型</th><th>约束 / 默认</th><th>设计意图</th></tr></thead>
+        <tbody>
+          <tr><td><code>id</code></td><td class="t">UUID</td><td class="t">PK, gen_random_uuid()</td><td class="d">客户端可见的会话标识，写进 URL</td></tr>
+          <tr><td><code>user_id</code></td><td class="t">TEXT</td><td class="t">NOT NULL, 'local-user'</td><td class="d">当前单用户写死；接 SSO 时存真实用户 ID，结构不用改</td></tr>
+          <tr><td><code>title</code></td><td class="t">TEXT</td><td class="t">NOT NULL, '新对话'</td><td class="d">首条用户消息后自动截取</td></tr>
+          <tr><td><code>summary</code></td><td class="t">TEXT</td><td class="t">NULL</td><td class="d">中期记忆：早期对话压成的 300 字摘要。被 <code>UPDATE</code> 覆盖，长度恒定</td></tr>
+          <tr><td><code>summary_upto_seq</code></td><td class="t">INTEGER</td><td class="t">NOT NULL, 0</td><td class="d">摘要覆盖到第几条。<code>seq &lt;= 它</code> 的消息不再原文送模型</td></tr>
+          <tr><td><code>last_seq</code></td><td class="t">INTEGER</td><td class="t">NOT NULL, 0</td><td class="d">会话内序号发号器。<code>UPDATE ... RETURNING</code> 行锁，并发不撞号</td></tr>
+          <tr><td><code>created_at</code></td><td class="t">TIMESTAMPTZ</td><td class="t">NOT NULL, now()</td><td class="d">—</td></tr>
+          <tr><td><code>updated_at</code></td><td class="t">TIMESTAMPTZ</td><td class="t">NOT NULL, now()</td><td class="d">每次发消息都会刷，用于会话列表排序</td></tr>
+        </tbody>
+      </table>
+      <p class="note">持续聊天时这一行始终只有 <b>1 条</b>。只会被 UPDATE（<code>last_seq + 1</code> / 摘要 / 标题 / 时间），永远不会 INSERT 新行。</p>
+
+      <h2><span class="sn">2.3</span>messages · 消息表 · 12 字段</h2>
+      <table>
+        <thead><tr><th>字段</th><th>类型</th><th>约束 / 默认</th><th>设计意图</th></tr></thead>
+        <tbody>
+          <tr><td><code>id</code></td><td class="t">UUID</td><td class="t">PK</td><td class="d">SSE 订阅的路径参数：<code>/api/messages/:id/stream</code></td></tr>
+          <tr><td><code>conversation_id</code></td><td class="t">UUID</td><td class="t">NOT NULL, FK CASCADE</td><td class="d">删会话时全部消息物理删除</td></tr>
+          <tr><td><code>seq</code></td><td class="t">INTEGER</td><td class="t">NOT NULL, UNIQUE(conv, seq)</td><td class="d">会话内从 1 递增。<b>唯一可靠的排序依据</b></td></tr>
+          <tr><td><code>role</code></td><td class="t">TEXT</td><td class="t">CHECK: user / assistant / system</td><td class="d">不为 tool_call 单建表，类型扩展走 role</td></tr>
+          <tr><td><code>status</code></td><td class="t">TEXT</td><td class="t">streaming / complete / partial / error</td><td class="d">刷新后靠 <code>streaming</code> 判断要不要续流</td></tr>
+          <tr><td><code>content</code></td><td class="t">TEXT</td><td class="t">NOT NULL, ''</td><td class="d">无长度限制（上限 1 GB）；20000 字符限制在路由层 zod</td></tr>
+          <tr><td><code>client_msg_id</code></td><td class="t">TEXT</td><td class="t">UNIQUE(conv, client_msg_id)</td><td class="d">幂等键。双击/重试只写一次；NULL 不参与唯一判断</td></tr>
+          <tr><td><code>model</code></td><td class="t">TEXT</td><td class="t">NULL</td><td class="d">冗余模型名，便于对比不同模型效果</td></tr>
+          <tr><td><code>usage</code></td><td class="t">JSONB</td><td class="t">NULL</td><td class="d">token 用量 / 耗时。结构随需求变，所以不拆列</td></tr>
+          <tr><td><code>error</code></td><td class="t">TEXT</td><td class="t">NULL</td><td class="d">生成失败原因</td></tr>
+          <tr><td><code>created_at</code></td><td class="t">TIMESTAMPTZ</td><td class="t">NOT NULL, now()</td><td class="d">—</td></tr>
+          <tr><td><code>updated_at</code></td><td class="t">TIMESTAMPTZ</td><td class="t">NOT NULL, now()</td><td class="d">流式过程中每 500ms 刷新</td></tr>
+        </tbody>
+      </table>
+      <div class="callout good"><b>append-only 语义：</b>一行写入后，<code>content</code> 只有两种可能——不写（用户消息），或由空字符串逐步追加（助手消息）。<code>INSERT</code> 一次 + 流式期间 <code>UPDATE</code> 若干次 + 终态再 <code>UPDATE</code> 一次，就彻底定格。历史行永不被重写。</div>
+
+      <h2><span class="sn">2.4</span>memories · 长期记忆表 · 8 字段</h2>
+      <table>
+        <thead><tr><th>字段</th><th>类型</th><th>约束 / 默认</th><th>设计意图</th></tr></thead>
+        <tbody>
+          <tr><td><code>id</code></td><td class="t">UUID</td><td class="t">PK</td><td class="d">删除记忆用</td></tr>
+          <tr><td><code>user_id</code></td><td class="t">TEXT</td><td class="t">NOT NULL, 'local-user'</td><td class="d"><b>隔离维度</b>：跨会话共享的唯一依据</td></tr>
+          <tr><td><code>conversation_id</code></td><td class="t">UUID</td><td class="t">NULL，无外键</td><td class="d">仅溯源，不参与隔离、不级联删除</td></tr>
+          <tr><td><code>kind</code></td><td class="t">TEXT</td><td class="t">CHECK: fact / preference / event</td><td class="d">参考 Mem0 / Letta 的分层</td></tr>
+          <tr><td><code>content</code></td><td class="t">TEXT</td><td class="t">NOT NULL</td><td class="d">一句话事实，如「用户住在杭州」</td></tr>
+          <tr><td><code>embedding</code></td><td class="t">vector(1024)</td><td class="t">NULL</td><td class="d">bge-m3 输出。<b>固定 4104 字节</b>，与文本长短无关</td></tr>
+          <tr><td><code>content_hash</code></td><td class="t">TEXT</td><td class="t">UNIQUE(user_id, hash)</td><td class="d">去重：同一句话反复抽取只存一条</td></tr>
+          <tr><td><code>created_at</code></td><td class="t">TIMESTAMPTZ</td><td class="t">NOT NULL, now()</td><td class="d">—</td></tr>
+        </tbody>
+      </table>
+
+      <h2><span class="sn">2.5</span>索引清单</h2>
+      <table>
+        <thead><tr><th>索引</th><th>类型</th><th>服务的查询</th></tr></thead>
+        <tbody>
+          <tr><td><code>idx_conversations_user</code></td><td class="t">(user_id, updated_at DESC)</td><td class="d">会话列表，最近活跃优先</td></tr>
+          <tr><td><code>idx_messages_conversation_seq</code></td><td class="t">(conversation_id, seq)</td><td class="d">拉全部历史 / 按 seq 增量补拉</td></tr>
+          <tr><td><code>UNIQUE(conversation_id, seq)</code></td><td class="t">—</td><td class="d">发号器的最后一道保险</td></tr>
+          <tr><td><code>UNIQUE(conversation_id, client_msg_id)</code></td><td class="t">—</td><td class="d">幂等写入，重试直接跳过</td></tr>
+          <tr><td><code>idx_memories_embedding</code></td><td class="t">HNSW + cosine</td><td class="d">语义召回，几万条也在毫秒级</td></tr>
+          <tr><td><code>uq_memories_user_hash</code></td><td class="t">UNIQUE(user_id, content_hash)</td><td class="d">记忆去重</td></tr>
+        </tbody>
+      </table>
+
+      <h2><span class="sn">2.6</span>字段长度上限（实测）</h2>
+      <table>
+        <thead><tr><th>类型</th><th>理论上限</th><th>本项目用法</th></tr></thead>
+        <tbody>
+          <tr><td class="t">TEXT</td><td class="t">1 GB</td><td class="d">实测单字段写入 640,000 字符 / 625 kB 成功（TOAST 自动外存）</td></tr>
+          <tr><td class="t">JSONB</td><td class="t">1 GB</td><td class="d">建议 &lt; 2 kB，因为会整块读入内存解析</td></tr>
+          <tr><td class="t">vector(1024)</td><td class="t">固定 4104 B</td><td class="d">1024 × 4 字节 + 8 字节头</td></tr>
+          <tr><td class="t">INTEGER</td><td class="t">2,147,483,647</td><td class="d">seq 一天 1000 条可用 5880 年</td></tr>
+          <tr><td class="t">TIMESTAMPTZ</td><td class="t">8 B</td><td class="d">—</td></tr>
+        </tbody>
+      </table>
+      <div class="callout"><b>关键认知：</b><code>TEXT</code> 与 <code>VARCHAR(n)</code> 性能完全一致（同为 varlena），区别只在写入时是否做长度检查。所以长度校验放在应用层（zod <code>.max(20000)</code>）比交给数据库更合适。</div>
+
+      <h2><span class="sn">2.7</span>容量推演与「满了怎么办」</h2>
+      <table>
+        <thead><tr><th>维度</th><th>增长方式</th><th>封顶机制</th></tr></thead>
+        <tbody>
+          <tr><td class="t">messages 行数</td><td class="d">O(N) 线性</td><td class="d">磁盘：实测 13 年才 1 GB</td></tr>
+          <tr><td class="t">单行 content</td><td class="d"><b>恒定</b></td><td class="d">应用层 20000 字符</td></tr>
+          <tr><td class="t">模型上下文 token</td><td class="d"><b>恒定</b></td><td class="d"><code>CONTEXT_TOKEN_BUDGET=6000</code></td></tr>
+          <tr><td class="t">summary 长度</td><td class="d"><b>恒定</b></td><td class="d">Prompt 写死 300 字以内</td></tr>
+          <tr><td class="t">memories 条数</td><td class="d">O(N) 持续涨</td><td class="d tag warn">暂无 TTL —— 唯一缺口</td></tr>
+        </tbody>
+      </table>
+      <h3>线上真满时的四种可能，应急动作完全不同</h3>
+      <ul class="plain">
+        <li><b>① 业务数据真满</b> —— 排查 <code>pg_stat_user_tables</code>；正确解法是<b>按月分区 + DROP PARTITION</b>，不是 DELETE（不释放空间且锁表）</li>
+        <li><b>② WAL 堆积</b> —— <code>wal_level=replica</code>，长事务会撑爆盘而数据只有几 MB。<code>pg_terminate_backend</code> 杀长事务</li>
+        <li><b>③ 连接数耗尽</b> —— <code>max_connections=100</code> 实测用量 6，池 <code>max:10</code>。扩容加 PgBouncer，别盲目调大</li>
+        <li><b>④ 表膨胀</b> —— DELETE 只打标记，需 <code>VACUUM</code>；但 <code>VACUUM FULL</code> 锁表，线上用 <code>pg_repack</code></li>
+      </ul>
+      <div class="callout good"><b>这个系统的幸运属性：</b>DB 满了不影响正在进行中的对话。上下文来自内存数组 + token 预算，DB 只是持久层。最坏情况是「历史看得到、新消息发不出」。</div>
+
+      <div class="page-foot"><span>03 / 09 · DATA MODEL</span><span class="nx" data-goto="3">服务端设计 →</span></div>
+    </section>
+
+    <!-- ================= 03 服务端 ================= -->
+    <section class="page" data-page="3">
+      <header class="page-head">
+        <div class="page-kicker">SERVER · 03</div>
+        <h1 class="page-title">把「生成任务」<br/>和「HTTP 连接」拆开</h1>
+        <p class="page-lead">服务端只做一件事：让生成过程<em>不依赖</em>任何一个浏览器连接。写请求落库即返回，流式内容走独立订阅。这一页覆盖五层结构、13 条路由、SSE 协议、并发控制与模型层可插拔。</p>
+      </header>
+
+      <h2><span class="sn">3.1</span>服务端内部五层与依赖方向</h2>
+      <div class="layers">
+        <div class="layer"><span class="lt">ENTRY</span><span class="lc"><b>index.ts</b> 启动顺序 · <b>config.ts</b> 环境变量 zod 校验 · <b>app.ts</b> 中间件装配与统一错误处理</span></div>
+        <div class="layer"><span class="lt">ROUTES</span><span class="lc"><b>routes/</b> 只做参数校验（zod）、取 userId、调 service、返回 JSON。不写 SQL 也不写业务判断</span></div>
+        <div class="layer"><span class="lt">SERVICES</span><span class="lc"><b>services/</b> chat 编排 · context 预算 · summary 摘要 · memory 抽取。唯一知道「业务规则」的地方</span></div>
+        <div class="layer"><span class="lt">REPOS</span><span class="lc"><b>repositories/</b> 唯一写 SQL 的地方。snake_case → camelCase 的映射也在这里</span></div>
+        <div class="layer"><span class="lt">INFRA</span><span class="lc"><b>db/pool</b> 连接池 · <b>lib/</b> 错误/日志/token/用户 · <b>llm/</b> 模型实现与策略工厂</span></div>
+      </div>
+      <p class="note">四条硬约束：① 上层调下层，下层不反向依赖；② routes 不含业务分支；③ services 不含 SQL；④ 除 <code>llm/index.ts</code> 外任何文件不得 import 具体模型实现。</p>
+
+      <h2><span class="sn">3.2</span>文件清单与真实行数</h2>
+      <table>
+        <thead><tr><th>文件</th><th>行数</th><th>职责</th></tr></thead>
+        <tbody>
+          <tr><td><code>src/index.ts</code></td><td class="t">56</td><td class="d">启动顺序：预热 provider → 收尸滞留 streaming → 监听 → 注册信号</td></tr>
+          <tr><td><code>src/app.ts</code></td><td class="t">122</td><td class="d">CORS / 请求耗时日志 / 三类错误分流 / 注册路由</td></tr>
+          <tr><td><code>src/config.ts</code></td><td class="t">69</td><td class="d">13 个环境变量一次性 zod 校验，失败即 <code>process.exit(1)</code></td></tr>
+          <tr><td><code>src/db/pool.ts</code></td><td class="t">104</td><td class="d">池 <code>max:10</code> · 慢查询告警（&gt;200ms）· <code>withTransaction</code></td></tr>
+          <tr><td><code>src/db/schema.sql</code></td><td class="t">146</td><td class="d">3 表 28 字段 6 索引，全 <code>IF NOT EXISTS</code> 可重复执行</td></tr>
+          <tr><td><code>src/lib/errors.ts</code></td><td class="t">63</td><td class="d">6 个错误码 → 默认状态码映射，统一 <code>{ error: { code, message } }</code></td></tr>
+          <tr><td><code>src/lib/logger.ts</code></td><td class="t">89</td><td class="d">零依赖结构化日志。开发彩色 / 生产 JSON；<code>.with()</code> 派生子 logger</td></tr>
+          <tr><td><code>src/lib/tokens.ts</code></td><td class="t">37</td><td class="d">CJK 感知估算：中文 1 字 ≈ 1 token，英文 4 字符 ≈ 1 token</td></tr>
+          <tr><td><code>src/lib/user.ts</code></td><td class="t">24</td><td class="d">单用户模式固定 <code>local-user</code>；接 SSO 只改这一个函数</td></tr>
+          <tr><td><code>src/llm/types.ts</code></td><td class="t">68</td><td class="d"><code>LLMProvider</code> 契约：<code>streamChat</code> + <code>embed</code> 两个方法</td></tr>
+          <tr><td><code>src/llm/index.ts</code></td><td class="t">79</td><td class="d">单例工厂 + <code>collectText</code>（把流收集成字符串供摘要/抽取用）</td></tr>
+          <tr><td><code>src/llm/ollama.ts</code></td><td class="t">181</td><td class="d">NDJSON 逐行解析，取 <code>prompt_eval_count</code> 真实用量</td></tr>
+          <tr><td><code>src/llm/openai-compat.ts</code></td><td class="t">180</td><td class="d">SSE <code>data: {...}</code> 解析，向量结果按 <code>index</code> 重排</td></tr>
+          <tr><td><code>src/repositories/</code></td><td class="t">501</td><td class="d">4 文件：类型定义 + 会话 / 消息 / 记忆三个仓库</td></tr>
+          <tr><td><code>src/routes/</code></td><td class="t">287</td><td class="d">3 文件：会话管理 / 对话核心 / 记忆管理</td></tr>
+          <tr><td><code>src/services/</code></td><td class="t">907</td><td class="d">4 文件：chat 426 · memory 214 · summary 158 · context 109</td></tr>
+        </tbody>
+      </table>
+      <p class="note">合计 <b>2,983 行</b>（24 个 <code>.ts</code> + 1 个 <code>.sql</code>）。其中 <code>chat.service.ts</code> 一个文件占 426 行，是全系统最重的一块。</p>
+
+      <h2><span class="sn">3.3</span>路由全清单 · 13 条</h2>
+      <table>
+        <thead><tr><th>方法</th><th>路径</th><th>职责</th><th>返回</th></tr></thead>
+        <tbody>
+          <tr><td class="t">GET</td><td><code>/</code></td><td class="d">服务自述，列出全部端点，用于确认起了没</td><td class="d">endpoints[]</td></tr>
+          <tr><td class="t">GET</td><td><code>/api/health</code></td><td class="d">健康检查</td><td class="d"><code>{ ok, ts }</code></td></tr>
+          <tr><td class="t">GET</td><td><code>/api/conversations</code></td><td class="d">会话列表，<code>updated_at DESC</code> 取 50 条</td><td class="d"><code>{ items }</code></td></tr>
+          <tr><td class="t">POST</td><td><code>/api/conversations</code></td><td class="d">新建空会话（先建行，再说话）</td><td class="d"><code>{ conversation }</code></td></tr>
+          <tr><td class="t">GET</td><td><code>/api/conversations/:id</code></td><td class="d"><b>刷新恢复入口</b>：详情 + 全部消息 + <code>inFlightMessageId</code></td><td class="d"><code>{ conversation, messages, inFlightMessageId }</code></td></tr>
+          <tr><td class="t">GET</td><td><code>/api/conversations/:id/messages</code></td><td class="d">增量补拉，<code>?afterSeq=12</code> 只取 seq &gt; 12</td><td class="d"><code>{ messages }</code></td></tr>
+          <tr><td class="t">DELETE</td><td><code>/api/conversations/:id</code></td><td class="d">删会话，消息由外键 CASCADE 一起删</td><td class="d"><code>{ ok }</code></td></tr>
+          <tr><td class="t">POST</td><td><code>/api/conversations/:id/messages</code></td><td class="d"><b>发消息</b>：落库 + 启动生成，立即返回，不含正文</td><td class="d"><code>{ userMessage, assistantMessage, replay }</code></td></tr>
+          <tr><td class="t">GET</td><td><code>/api/messages/:id/stream</code></td><td class="d"><b>SSE 订阅</b>。可重复调用，刷新后靠它续流</td><td class="d"><code>text/event-stream</code></td></tr>
+          <tr><td class="t">POST</td><td><code>/api/messages/:id/abort</code></td><td class="d">中断生成，保留已产出为 <code>partial</code></td><td class="d"><code>{ ok }</code></td></tr>
+          <tr><td class="t">POST</td><td><code>/api/messages/:id/regenerate</code></td><td class="d">在原助手消息上重跑（保留 seq，前端更连贯）</td><td class="d"><code>{ ok }</code></td></tr>
+          <tr><td class="t">GET</td><td><code>/api/memories</code></td><td class="d">长期记忆全量列表，供「记忆库」抽屉</td><td class="d"><code>{ items }</code></td></tr>
+          <tr><td class="t">DELETE</td><td><code>/api/memories/:id</code></td><td class="d">用户主动遗忘一条记忆</td><td class="d"><code>{ ok }</code></td></tr>
+        </tbody>
+      </table>
+
+      <h2><span class="sn">3.4</span>为什么要拆成两个接口</h2>
+      <div class="callout"><b>不是设计洁癖，是被 EventSource 逼的。</b>浏览器内置的 SSE 客户端只能发 <code>GET</code>，没法带 body。所以「写消息」必须是 POST，「订阅增量」必须是 GET，天然两件事。</div>
+      <div class="grid2">
+        <div class="card">
+          <div class="k">POST /messages</div>
+          <div class="v">零等待</div>
+          <div class="s">只落库 + 启动任务，几十毫秒返回。前端立刻能渲染两个气泡，不用等模型吐第一个字。</div>
+        </div>
+        <div class="card">
+          <div class="k">GET /messages/:id/stream</div>
+          <div class="v">可重放</div>
+          <div class="s">幂等订阅。刷新页面只需重新调用它，不需要重复提交消息，也不会产生新消息。</div>
+        </div>
+      </div>
+
+      <h2><span class="sn">3.5</span>SSE 协议：三种事件与语义边界</h2>
+      <p>服务端向前端推的只有三种事件，定义在 <code>chat.service.ts</code> 的 <code>GenEvent</code>：</p>
+      <pre><span class="cm">// 送给前端的事件（和 routes 层的 SSE 字段一一对应）</span>
+<span class="kw">export type</span> GenEvent =
+  | { type: <span class="st">'snapshot'</span>; text: string }   <span class="cm">// 回放：前端【覆盖】本地内容</span>
+  | { type: <span class="st">'delta'</span>;    text: string }   <span class="cm">// 增量：前端【追加】</span>
+  | { type: <span class="st">'done'</span>; status: <span class="st">'complete' | 'partial' | 'error'</span>; usage?: TokenUsage; error?: string };</pre>
+      <p>线上实际长这样（<code>:</code> 开头是 SSE 规范允许的注释行，用来确认连接已建立）：</p>
+      <pre><span class="cm">: connected</span>
+
+data: {<span class="st">"type"</span>:<span class="st">"snapshot"</span>,<span class="st">"text"</span>:<span class="st">"我之前已经生成了一部分"</span>}
+
+data: {<span class="st">"type"</span>:<span class="st">"delta"</span>,<span class="st">"text"</span>:<span class="st">"这是新"</span>}
+
+data: {<span class="st">"type"</span>:<span class="st">"delta"</span>,<span class="st">"text"</span>:<span class="st">"吐出的字"</span>}
+
+data: {<span class="st">"type"</span>:<span class="st">"done"</span>,<span class="st">"status"</span>:<span class="st">"complete"</span>,<span class="st">"usage"</span>:{<span class="st">"promptTokens"</span>:482,<span class="st">"completionTokens"</span>:7}}</pre>
+
+      <h3>snapshot 与 delta 必须是两种语义，不能合并</h3>
+      <div class="callout bad"><b>这是全项目最容易写错的一行。</b>订阅瞬间要先把「已经生成的部分」补给前端。如果用 <code>delta</code>，前端会把它当成新内容<b>追加</b>到本地已有内容后 —— 刷新页面就会文字重复（库里 20 字 + 回放 25 字 = 45 字）。所以回放一律用 <code>snapshot</code>，前端的语义是<b>覆盖</b>。</div>
+
+      <h3>reply.hijack() 为什么必须</h3>
+      <pre><span class="cm">// 接管响应：告诉 Fastify「剩余部分我自己写」，避免它再动这个 socket</span>
+reply.hijack();
+<span class="kw">const</span> raw = reply.raw;
+
+raw.writeHead(200, {
+  <span class="st">'Content-Type'</span>: <span class="st">'text/event-stream; charset=utf-8'</span>,
+  <span class="st">'Cache-Control'</span>: <span class="st">'no-cache, no-transform'</span>,
+  <span class="st">'X-Accel-Buffering'</span>: <span class="st">'no'</span>,  <span class="cm">// 关掉网关缓冲，否则流式被攒批</span>
+});</pre>
+      <p class="note">Fastify 默认要序列化返回值、写 Content-Length、结束 socket。SSE 是「永不主动结束」的响应，必须绕过这套机制。hijack 之后 <code>reply.raw</code> 就是裸的 Node <code>ServerResponse</code>。</p>
+
+      <h3>退订：一个连接一条订阅，关了就摘掉</h3>
+      <pre>req.raw.on(<span class="st">'close'</span>, () =&gt; {
+  closed = true;
+  unsubscribe?.();   <span class="cm">// 从 state.subscribers 里删掉这个回调</span>
+});</pre>
+      <p class="note">浏览器关标签页 / 刷新时，服务端收到 <code>close</code>。不退订的话 <code>subscribers</code> 集合会堆积已死连接，生成任务每次 broadcast 都往空气里写，内存泄漏。<b>生成任务本身不受影响，继续跑完并落库</b>——这正是「刷新不丢」的物理基础。</p>
+
+      <h2><span class="sn">3.6</span>生成任务状态机</h2>
+      <p>两个进程内 Map 撑起全部并发控制：</p>
+      <pre><span class="cm">/** messageId -&gt; 任务状态 */</span>
+<span class="kw">const</span> activeGenerations = <span class="kw">new</span> Map&lt;string, GenerationState&gt;();
+<span class="cm">/** conversationId -&gt; messageId（同一会话同时只允许一个生成任务） */</span>
+<span class="kw">const</span> conversationLock = <span class="kw">new</span> Map&lt;string, string&gt;();</pre>
+
+      <div class="flow">
+        <div class="flow-step"><span class="n">S0</span><span class="t"><b>createTurn</b> —— 事务内取 seq、插用户消息、插助手占位行（<code>status=streaming</code>、<code>content=''</code>）</span></div>
+        <div class="flow-step"><span class="n">S1</span><span class="t"><b>startGeneration</b> —— 登记两个 Map，<code>void runGeneration(state)</code> 故意不 await，路由立刻返回</span></div>
+        <div class="flow-step"><span class="n">S2</span><span class="t"><b>streaming</b> —— 每收到 delta 就 <code>buffer += text</code> 并 broadcast；每 500ms 节流 <code>UPDATE content</code></span></div>
+        <div class="flow-step"><span class="n">S3</span><span class="t"><b>终态</b> —— <code>complete</code>（正常）或 <code>partial</code>（用户点了停止，signal.aborted）或 <code>error</code>（抛异常）。强制全量落库</span></div>
+        <div class="flow-step"><span class="n">S4</span><span class="t"><b>broadcast done</b> —— 前端收到后关闭连接；<code>finally</code> 里清空 subscribers、删两个 Map 条目</span></div>
+        <div class="flow-step"><span class="n">S5</span><span class="t"><b>异步副作用</b> —— <code>extractAndSaveMemories()</code> 与 <code>compressIfNeededAsync()</code>，都不 await，失败只记日志</span></div>
+      </div>
+
+      <h3>subscribe 必须覆盖三种情况</h3>
+      <table>
+        <thead><tr><th>情况</th><th>判定</th><th>行为</th></tr></thead>
+        <tbody>
+          <tr><td class="t">A 任务在内存</td><td class="d"><code>activeGenerations.get(id)</code> 命中</td><td class="d">先 <code>snapshot(buffer)</code> 补齐，再挂回调收实时 delta</td></tr>
+          <tr><td class="t">B 任务已结束</td><td class="d">内存没有但库里 <code>status != streaming</code></td><td class="d">吐一次 <code>snapshot(content)</code> + <code>done</code> 后立即结束</td></tr>
+          <tr><td class="t">C 进程重启残留</td><td class="d">内存没有但库里 <b>是</b> streaming</td><td class="d">标记为 <code>error</code>（"生成进程已终止"），吐 done 结束。避免前端永远转圈</td></tr>
+        </tbody>
+      </table>
+      <p class="note">另外启动时还有一次全局「收尸」：<code>failStaleStreaming()</code> 把所有残留 <code>streaming</code> 一次性标记为 <code>error</code>。</p>
+
+      <h2><span class="sn">3.7</span>并发与一致性：四道闸</h2>
+      <table>
+        <thead><tr><th>#</th><th>问题</th><th>解法</th><th>位置</th></tr></thead>
+        <tbody>
+          <tr><td class="t">1</td><td class="d">并发插入拿到重复 <code>seq</code></td><td class="d"><code>UPDATE ... last_seq+1 RETURNING</code> 行锁自增，不用 <code>MAX(seq)+1</code></td><td class="d"><code>conversation.repo.ts</code></td></tr>
+          <tr><td class="t">2</td><td class="d">用户双击 / 网络重试产生两条消息</td><td class="d">前端 UUID → <code>UNIQUE(conversation_id, client_msg_id)</code> 兜底</td><td class="d"><code>schema.sql</code> + <code>createTurn</code></td></tr>
+          <tr><td class="t">3</td><td class="d">同一会话两条回复交错生成，seq 与语义错乱</td><td class="d"><code>conversationLock</code> 命中直接抛 <code>409 CONFLICT</code></td><td class="d"><code>chat.service.ts</code></td></tr>
+          <tr><td class="t">4</td><td class="d">「用户消息 + 助手占位」只成功一半</td><td class="d"><code>withTransaction</code> 把两条 INSERT 包进同一事务</td><td class="d"><code>pool.ts</code></td></tr>
+        </tbody>
+      </table>
+      <pre><span class="cm">// 为什么不用 SELECT MAX(seq)+1：两条并发插入会拿到同一个 max，撞 UNIQUE 约束。</span>
+<span class="cm">// UPDATE ... RETURNING 会让数据库给这一行加行锁，并发请求天然串行化。</span>
+UPDATE conversations
+   SET last_seq = last_seq + 1, updated_at = now()
+ WHERE id = $1
+RETURNING last_seq</pre>
+
+      <h2><span class="sn">3.8</span>模型层：策略模式，换模型零改代码</h2>
+      <p>业务层只依赖 <code>LLMProvider</code> 接口的两个方法，<code>llm/index.ts</code> 按 <code>LLM_PROVIDER</code> 产出单例：</p>
+      <pre><span class="kw">export interface</span> LLMProvider {
+  <span class="kw">readonly</span> name: string;
+  <span class="cm">// 用 AsyncGenerator 而不是回调：调用方可 `for await`，break 即中断</span>
+  streamChat(params: StreamChatParams): AsyncGenerator&lt;StreamEvent, <span class="kw">void</span>, <span class="kw">void</span>&gt;;
+  <span class="cm">// 批量向量化，返回顺序与入参一致</span>
+  embed(texts: string[]): Promise&lt;number[][]&gt;;
+}</pre>
+      <h3>两种流协议的差异（必须各自解析）</h3>
+      <div class="grid2">
+        <div class="card">
+          <div class="k">OLLAMA · /api/chat</div>
+          <div class="v">NDJSON</div>
+          <div class="s">每行一个完整 JSON，无 <code>data:</code> 前缀。末行含 <code>prompt_eval_count</code> / <code>eval_count</code>，用量最准。</div>
+        </div>
+        <div class="card">
+          <div class="k">OPENAI-COMPAT · /chat/completions</div>
+          <div class="v">SSE</div>
+          <div class="s">每行 <code>data: {...}</code>，终止符 <code>[DONE]</code>。用量常在最后一个 chunk 的 <code>usage</code> 字段。</div>
+        </div>
+      </div>
+      <pre><span class="cm"># Ollama：一行一个 JSON，没有前缀</span>
+{<span class="st">"message"</span>:{<span class="st">"role"</span>:<span class="st">"assistant"</span>,<span class="st">"content"</span>:<span class="st">"你"</span>},<span class="st">"done"</span>:<span class="kw">false</span>}
+{<span class="st">"done"</span>:<span class="kw">true</span>,<span class="st">"prompt_eval_count"</span>:482,<span class="st">"eval_count"</span>:7}
+
+<span class="cm"># OpenAI 兼容网关：SSE，每行带 data: 前缀</span>
+data: {<span class="st">"choices"</span>:[{<span class="st">"delta"</span>:{<span class="st">"content"</span>:<span class="st">"你"</span>}}]}
+data: [DONE]</pre>
+      <div class="callout good"><b>切换成本 = 改 .env 三行。</b><code>LLM_PROVIDER=openai-compat</code> + <code>OPENAI_BASE_URL</code> + <code>OPENAI_API_KEY</code> + <code>OPENAI_CHAT_MODEL</code>。可接智谱 GLM / 硅基流动 / OpenRouter / DeepSeek / 自建 one-api，业务代码零改动。</div>
+
+      <h2><span class="sn">3.9</span>错误码与启动顺序</h2>
+      <div class="grid2">
+        <div>
+          <h4 style="font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:var(--ink-faint);text-transform:uppercase;">错误码 → HTTP</h4>
+          <table>
+            <tbody>
+              <tr><td><code>BAD_REQUEST</code></td><td class="t">400</td><td class="d">zod 校验失败 / 参数非法</td></tr>
+              <tr><td><code>NOT_FOUND</code></td><td class="t">404</td><td class="d">会话 / 消息不存在</td></tr>
+              <tr><td><code>CONFLICT</code></td><td class="t">409</td><td class="d">该会话正在生成</td></tr>
+              <tr><td><code>RATE_LIMITED</code></td><td class="t">429</td><td class="d">预留</td></tr>
+              <tr><td><code>MODEL_ERROR</code></td><td class="t">502</td><td class="d">模型不可达 / 返回异常</td></tr>
+              <tr><td><code>INTERNAL</code></td><td class="t">500</td><td class="d">兜底，打印前 5 行堆栈</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <h4 style="font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:var(--ink-faint);text-transform:uppercase;">启动顺序（有讲究）</h4>
+          <ul class="plain">
+            <li><b>①</b> <code>getLLM()</code> 预热 —— 配错立刻退出，不等第一个用户</li>
+            <li><b>②</b> <code>recoverStaleGenerations()</code> —— 收尸上次崩溃残留</li>
+            <li><b>③</b> <code>app.listen()</code> —— 开始接请求</li>
+            <li><b>④</b> 注册 SIGINT / SIGTERM —— 先停请求，再关连接池</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="page-foot"><span>04 / 09 · SERVER</span><span class="nx" data-goto="4">chat.service 逐方法 →</span></div>
+    </section>
+
+    <!-- ================= 04 chat.service 逐方法 ================= -->
+    <section class="page" data-page="4">
+      <header class="page-head">
+        <div class="page-kicker">SERVICE · 04</div>
+        <h1 class="page-title">427 行，<br/>十二个函数逐个拆</h1>
+        <p class="page-lead">这是全项目最核心的文件。<em>6 个对外 API + 6 个内部实现</em>，每个都给出「干什么、为什么这么写、边界在哪」。同时标出两处真实缺陷。</p>
+      </header>
+
+      <h2><span class="sn">4.1</span>调用关系地图</h2>
+      <pre>POST /messages ────────► createTurn()
+                            ├─ findByClientMsgId()        <span class="cm">← 幂等</span>
+                            ├─ withTransaction()
+                            │    └─ appendMessageTx() × 2 <span class="cm">← 两行一起成功</span>
+                            ├─ updateTitle()              <span class="cm">← 仅 seq===1</span>
+                            └─ startGeneration()          <span class="cm">← 不 await</span>
+                                 ├─ activeGenerations.set()
+                                 ├─ conversationLock.set()
+                                 └─ void runGeneration()  ──────────┐
+                                                                     │ 后台跑
+GET /messages/:id/stream ─► subscribe()                              │
+                              ├─ A: 内存命中 → snapshot + 挂订阅      │
+                              ├─ B: DB 已结束 → snapshot + done      │
+                              └─ C: DB streaming 但内存无 → 标 error │
+                                                                     ▼
+POST /messages/:id/abort ─► abortGeneration()                  runGeneration()
+POST /messages/:id/regenerate ─► regenerate()                    ├─ buildSystemPrompt()
+GET /conversations/:id ─► findInFlightMessage()                  ├─ buildContext()
+启动 ─► recoverStaleGenerations()                                ├─ streamChat() → broadcast(delta) + flush()
+                                                                 ├─ updateMessage(终态)  <span class="cm">← 先落库</span>
+                                                                 ├─ broadcast(done)      <span class="cm">← 后通知</span>
+                                                                 ├─ extractAndSaveMemories()  (不 await)
+                                                                 └─ compressIfNeededAsync()   (不 await)
+                                                                    finally: 清 subscribers + 删两个 Map</pre>
+
+      <h2><span class="sn">4.2</span>模块级状态：两个 Map，两份索引</h2>
+      <pre><span class="cm">/** 一个正在进行的生成任务的全部状态 */</span>
+<span class="kw">interface</span> GenerationState {
+  messageId: string;        <span class="cm">// SSE 路径参数</span>
+  conversationId: string;
+  userId: string;
+  query: string;            <span class="cm">// 本轮用户输入，用于召回长期记忆</span>
+  buffer: string;           <span class="cm">// ★ 内存中的权威版本</span>
+  status: <span class="st">'streaming' | 'complete' | 'partial' | 'error'</span>;
+  usage?: TokenUsage;
+  error?: string;
+  abortController: AbortController;
+  subscribers: Set&lt;(ev: GenEvent) =&gt; void&gt;;   <span class="cm">// 每个标签页一个</span>
+  startedAt: number;
+}
+
+<span class="kw">const</span> activeGenerations = <span class="kw">new</span> Map&lt;string, GenerationState&gt;();  <span class="cm">// key = messageId</span>
+<span class="kw">const</span> conversationLock  = <span class="kw">new</span> Map&lt;string, string&gt;();          <span class="cm">// key = conversationId → messageId</span></pre>
+      <div class="callout"><b>为什么是两个 Map 而不是一个？</b>因为它们服务两个不同的查询：SSE 订阅按 <code>messageId</code> 找任务；「同一会话不许并发」按 <code>conversationId</code> 找锁。同一份数据的两个索引 —— 代价是<strong>必须同时 set、同时 delete</strong>，<code>runGeneration</code> 的 <code>finally</code> 就是干这个的。</div>
+      <p class="note">三个字段值得单独记：<code>buffer</code> 是内存权威版（数据库每 500ms 才同步一次）；<code>subscribers</code> 是 <code>Set</code> 所以能挂 N 个标签页；<code>abortController</code> 让「停止」能物理掐断模型的 fetch。</p>
+
+      <h2><span class="sn">4.3</span>broadcast · 96-104 · 内部</h2>
+      <pre><span class="kw">function</span> broadcast(state: GenerationState, ev: GenEvent): <span class="kw">void</span> {
+  <span class="kw">for</span> (<span class="kw">const</span> cb <span class="kw">of</span> state.subscribers) {
+    <span class="kw">try</span> {
+      cb(ev);
+    } <span class="kw">catch</span> (err) {
+      log.warn(<span class="st">'订阅者回调异常，已忽略'</span>, { message: (err <span class="kw">as</span> Error).message });
+    }
+  }
+}</pre>
+      <table>
+        <thead><tr><th>问题</th><th>答案</th></tr></thead>
+        <tbody>
+          <tr><td class="t">干什么</td><td class="d">把事件推给这条消息的<b>所有</b>订阅者</td></tr>
+          <tr><td class="t">前端类比</td><td class="d"><code>eventListeners.forEach(fn =&gt; fn(e))</code>，但每个 listener 单独 try/catch</td></tr>
+          <tr><td class="t">为什么 try/catch</td><td class="d"><code>cb</code> 实际是 <code>routes/chat.ts</code> 的 <code>writeEvent</code>，内部调 <code>raw.write()</code>。用户关电脑导致 TCP 已 RST 时 write 会抛错 —— <b>不捕获的话一个死连接会让所有标签页都收不到这一帧</b></td></tr>
+          <tr><td class="t">范围</td><td class="d">只遍历 <code>state.subscribers</code>，<b>不是全局广播</b>。名字有误导，更准确是 <code>pushToSubscribers</code></td></tr>
+        </tbody>
+      </table>
+      <h3>它什么时候被调用：3 处代码，2 类事件</h3>
+      <pre>345:  broadcast(state, { type: <span class="st">'delta'</span>, text: ev.text });       <span class="cm">← 每个 token 一次（0~数百次/条）</span>
+370:  broadcast(state, { type: <span class="st">'done'</span>, status: finalStatus, ... }); <span class="cm">← try 正常结束</span>
+401:  broadcast(state, { type: <span class="st">'done'</span>, status, ..., error });      <span class="cm">← catch 异常结束</span></pre>
+      <div class="callout bad"><b>370 和 401 永远不会同时执行。</b>它们是一次生成的两条互斥出路（<code>try</code> / <code>catch</code>），所以 <code>done</code> 在一条消息的生命周期里<b>只发一次</b>。真正高频的是 <code>delta</code>（每个 token 一次）。</div>
+      <div class="callout good"><b>注意 <code>snapshot</code> 不在这里。</b>它不是广播 —— 它是订阅时<b>单独对新来的那个 listener</b> 说的悄悄话（<code>subscribe</code> 里直接 <code>onEvent({type:'snapshot'})</code>）。因为「补历史」只对新人有意义，已经在听的人本来就一路收着 delta，再补一次会让内容重复。</div>
+
+      <h2><span class="sn">4.4</span>currentModelName · 107-111 · 内部</h2>
+      <pre><span class="kw">function</span> currentModelName(): string {
+  <span class="kw">return</span> config.LLM_PROVIDER === <span class="st">'ollama'</span>
+    ? config.OLLAMA_CHAT_MODEL
+    : config.OPENAI_CHAT_MODEL ?? <span class="st">'unknown'</span>;
+}</pre>
+      <p class="note">把模型名写进 <code>messages.model</code> 字段。<b>为什么要有</b>：换模型之后能在库里对比同一个问题的回复质量。这是「可回溯」的基本要求 —— 否则三天后发现回答变差，你连是不是换过模型都不知道。</p>
+
+      <h2><span class="sn">4.5</span>createTurn · 129-192 · 对外</h2>
+      <p>它做 <b>5 件事</b>，顺序不能换。</p>
+
+      <h3>① 幂等检查 · 138-149</h3>
+      <pre><span class="kw">if</span> (!input.regenerate) {
+  <span class="kw">const</span> existing = <span class="kw">await</span> findByClientMsgId(conversationId, clientMsgId);
+  <span class="kw">if</span> (existing) {
+    <span class="kw">const</span> after = <span class="kw">await</span> listMessages(conversationId, existing.seq);
+    <span class="kw">const</span> assistant = after.find((m) =&gt; m.role === <span class="st">'assistant'</span>);
+    <span class="kw">if</span> (assistant) {
+      <span class="kw">return</span> { userMessage: existing, assistantMessage: assistant, replay: <span class="kw">true</span> };
+    }
+  }
+}</pre>
+      <p class="note">前端双击 / 网络重试时 <code>clientMsgId</code> 相同 → 直接返回上次结果，<b>不重新调模型</b>。用 <code>listMessages(convId, existing.seq)</code> 而不是直接查助手消息，是因为只知道用户消息的 <code>seq</code> —— 助手消息一定是 <code>seq &gt;</code> 它的第一条 assistant。</p>
+      <p class="note"><b>为什么 <code>regenerate</code> 要跳过</b>：重新生成时前端复用同一个 <code>clientMsgId</code>，不跳过就会永远返回旧答案。</p>
+
+      <h3>② 会话锁检查 · 151-154</h3>
+      <pre><span class="kw">if</span> (conversationLock.has(conversationId)) {
+  <span class="kw">throw</span> errors.conflict(<span class="st">'该会话正在生成回复，请等待完成或先点击停止'</span>);
+}</pre>
+      <p class="note">允许并发的话，两个生成任务会同时调 <code>nextSeq</code> 拿号、同时写 <code>content</code>、同时广播 —— 消息顺序和 <code>seq</code> 语义全部错乱，用户看到两条回复交错吐字。<br/>
+      <b>这只是第一道闸</b>：从检查到 <code>startGeneration</code> 之间有 DB 写入的 <code>await</code>，存在极小竞态窗口。彻底消除需要数据库层唯一约束，当前选择接受这个极小概率。</p>
+
+      <h3>③ 事务写两行 · 156-175</h3>
+      <pre><span class="kw">const</span> { userMessage, assistantMessage } = <span class="kw">await</span> withTransaction(<span class="kw">async</span> (client) =&gt; {
+  <span class="kw">const</span> u = <span class="kw">await</span> appendMessageTx(client, {
+    conversationId, role: <span class="st">'user'</span>, content, status: <span class="st">'complete'</span>, clientMsgId,
+  });
+  <span class="cm">// 助手消息先以空内容 + streaming 状态占位，
+  // 这样刷新页面时前端能立刻看到「那条消息正在生成」。</span>
+  <span class="kw">const</span> a = <span class="kw">await</span> appendMessageTx(client, {
+    conversationId, role: <span class="st">'assistant'</span>, content: <span class="st">''</span>,
+    status: <span class="st">'streaming'</span>, model: currentModelName(),
+  });
+  <span class="kw">return</span> { userMessage: u, assistantMessage: a };
+});</pre>
+      <div class="callout"><b>这是整个「刷新不丢」的地基：助手消息先占位。</b>即使服务端下一秒崩了，库里也有一条 <code>streaming</code> 的助手消息 —— 重启后前端看到它，就知道「这里本该有回复，但它挂了」，可以显示错误而不是静默消失。</div>
+      <p class="note"><b>为什么必须同一事务</b>：只成功一半（用户消息进去了、助手占位没写）会导致 ① 刷新后看到自己发的消息但没有回复也没有「生成中」标记 ② 幂等查询找到用户消息但找不到 assistant，走不到 <code>replay</code> ③ 会话 <code>seq</code> 错位。<code>appendMessageTx</code> 内部的 <code>nextSeq</code> 会加行锁，所以并发下也串行拿号。</p>
+
+      <h3>④ 首条消息自动标题 · 177-181</h3>
+      <pre><span class="kw">if</span> (userMessage.seq === 1) {
+  <span class="kw">const</span> title = content.trim().slice(0, 20) || <span class="st">'新对话'</span>;
+  <span class="kw">await</span> updateTitle(conversationId, title);
+}</pre>
+      <p class="note"><b>为什么用 <code>seq === 1</code> 而不是「标题是否为空」</b>：新建会话时标题已是 <code>'新对话'</code>，用「空」判断永远为假。<code>seq === 1</code> 是唯一可靠信号。<code>|| '新对话'</code> 兜住纯空格消息。</p>
+
+      <h3>⑤ 启动生成 · 183-191</h3>
+      <pre>startGeneration({ messageId: assistantMessage.id, conversationId, userId, query: content });
+<span class="kw">return</span> { userMessage, assistantMessage, replay: <span class="kw">false</span> };</pre>
+      <p class="note">把任务丢进后台然后<b>立刻返回</b>。<code>query: content</code> 只存「本轮用户输入」，它在 <code>runGeneration</code> 里只用于一次长期记忆召回。返回给前端的 <code>assistantMessage.content</code> 是空字符串 —— 此刻模型还没吐一个字。</p>
+
+      <h2><span class="sn">4.6</span>subscribe · 204-252 · 对外（最需要小心）</h2>
+      <p>三种情况必须都覆盖，漏一个就出 bug。</p>
+
+      <h3>情况 A：任务还在内存里 · 208-228</h3>
+      <pre><span class="kw">const</span> state = activeGenerations.get(messageId);
+<span class="kw">if</span> (state) {
+  <span class="kw">if</span> (state.buffer) {
+    <span class="cm">// 用 snapshot 语义：前端覆盖本地内容，避免刷新后文字重复</span>
+    onEvent({ type: <span class="st">'snapshot'</span>, text: state.buffer });
+  }
+  <span class="kw">if</span> (state.status !== <span class="st">'streaming'</span>) {
+    onEvent({ type: <span class="st">'done'</span>, status: state.status, usage: state.usage, error: state.error });
+    <span class="kw">return</span> () =&gt; {};
+  }
+  state.subscribers.add(onEvent);          <span class="cm">// ★ 全项目唯一的 listener 注册点</span>
+  <span class="kw">return</span> () =&gt; { state.subscribers.delete(onEvent); };
+}</pre>
+      <div class="callout bad"><b>1 和 3 之间没有任何 <code>await</code>，这是刻意且必须的。</b>Node 是单线程，同步代码块之间不会插入其他任务，所以「读 buffer → 挂监听」之间不可能有新的 <code>delta</code> 挤进来。如果中间有 <code>await</code>，那段字就永久消失 —— 内存已 <code>buffer += text</code>，但这个订阅者既没收到 snapshot 也没挂上。</div>
+      <p class="note"><b>「A 且非 streaming」那个分支是覆盖一个极短竞态窗口</b>：<code>runGeneration</code> 先设 <code>state.status</code>，再 <code>broadcast(done)</code>，最后 <code>finally</code> 才 <code>delete()</code>。如果恰好在 broadcast 之后、delete 之前有新订阅进来，会命中「state 存在但已终态」—— 补一个 done 就对了。</p>
+      <p class="note"><code>if (state.buffer)</code> 判空：全新任务刚创建时 buffer 为 <code>''</code>，发空 snapshot 会让前端多一次无意义重渲染。</p>
+
+      <h3>情况 C：库里是 streaming 但内存没有 · 230-240</h3>
+      <pre><span class="kw">const</span> msg = <span class="kw">await</span> getMessage(messageId);
+<span class="kw">if</span> (!msg) <span class="kw">throw</span> errors.notFound(<span class="st">'消息不存在'</span>);
+
+<span class="kw">if</span> (msg.status === <span class="st">'streaming'</span>) {
+  <span class="cm">// 内存里没有、库里却是 streaming → 生成进程已经不在了</span>
+  <span class="kw">const</span> reason = <span class="st">'生成进程已终止（服务可能重启过），请重新发送'</span>;
+  <span class="kw">await</span> updateMessage(messageId, { status: <span class="st">'error'</span>, error: reason });
+  onEvent({ type: <span class="st">'done'</span>, status: <span class="st">'error'</span>, error: reason });
+  <span class="kw">return</span> () =&gt; {};
+}</pre>
+      <p class="note"><b>识别「僵尸消息」</b>：进程被 kill -9 / OOM / 重启时内存 Map 全没，但库里那些助手消息还是 <code>streaming</code>。不处理的话前端会永远显示「正在思考…」并反复重试。<b>顺手 <code>updateMessage</code> 才是真正的修复</b> —— 不能只通知前端，否则刷新一次又看到一次，永远修不好。</p>
+
+      <h3>情况 B：任务已结束且已落库 · 242-251</h3>
+      <pre><span class="kw">if</span> (msg.content) {
+  onEvent({ type: <span class="st">'snapshot'</span>, text: msg.content });
+}
+onEvent({
+  type: <span class="st">'done'</span>,
+  status: msg.status,
+  usage: (msg.usage <span class="kw">as</span> TokenUsage | <span class="kw">null</span>) ?? <span class="kw">undefined</span>,
+  error: msg.error ?? <span class="kw">undefined</span>,
+});
+<span class="kw">return</span> () =&gt; {};</pre>
+      <p class="note">把库里存的最终内容吐一次然后结束。<b>返回空函数 <code>() =&gt; {}</code></b> 因为根本没有「订阅」这回事 —— 数据是静态的。但调用方会无条件 <code>unsubscribe?.()</code>，所以必须返回可调用对象而不是 <code>undefined</code>。三种情况的返回值<b>统一都是退订函数</b>，调用方才能无脑写。</p>
+
+      <h2><span class="sn">4.7</span>abortGeneration · 255-261 · 对外</h2>
+      <pre><span class="kw">export async function</span> abortGeneration(messageId: string): Promise&lt;boolean&gt; {
+  <span class="kw">const</span> state = activeGenerations.get(messageId);
+  <span class="kw">if</span> (!state) <span class="kw">return false</span>;
+  log.info(<span class="st">'用户中断生成'</span>, { messageId });
+  state.abortController.abort();
+  <span class="kw">return true</span>;
+}</pre>
+      <div class="callout"><b>只有一行真正起作用：<code>abort()</code>。</b>它<b>不直接改数据库</b>。调用链是：<code>abort()</code> → <code>signal.aborted = true</code> → provider 的 <code>fetch</code> 抛 AbortError → provider 内部 <code>if (err.name === 'AbortError') return;</code> 正常结束生成器 → <code>for await</code> 退出 → <code>runGeneration</code> 判定 <code>aborted</code> → 落库 <code>partial</code> → broadcast done。<br/><br/>这个职责划分很重要：<b>abort 只负责「掐断」，收尾统一在主循环里</b>，否则两条路径都要写一遍收尾逻辑，迟早不同步。</div>
+      <p class="note"><b>为什么返回 boolean</b>：任务可能已在另一个标签页点过停止。这时路由层返回 <code>{ ok: false, reason: '任务已结束或不存在' }</code> 而不是报错 —— 用户意图已达成，不该弹错误。</p>
+
+      <h2><span class="sn">4.8</span>regenerate · 272-292 · 对外</h2>
+      <pre><span class="kw">if</span> (conversationLock.has(input.conversationId)) {
+  <span class="kw">throw</span> errors.conflict(<span class="st">'该会话正在生成回复'</span>);
+}
+<span class="kw">await</span> updateMessage(input.assistantMessageId, {
+  content: <span class="st">''</span>, status: <span class="st">'streaming'</span>, error: <span class="kw">null</span>,
+});
+startGeneration({
+  messageId: input.assistantMessageId,
+  conversationId: input.conversationId,
+  userId: input.userId,
+  query: input.query,
+});</pre>
+      <p class="note">和 <code>createTurn</code> 最大区别：<b>不新增行，直接复用原来那条助手消息</b>。</p>
+      <pre>新建方案：user(seq=5) assistant(seq=6) + assistant(seq=7)   <span class="cm">← 两条回复，乱</span>
+复用方案：user(seq=5) assistant(seq=6, 内容被清空重写)      <span class="cm">← 干净</span></pre>
+      <p class="note"><code>seq</code> 保持连续，前端只需原地替换内容，不需要处理「多出来的那条」。代价是历史被覆盖不可回溯 —— 这是产品决策（主流 AI 产品都这么做）。</p>
+      <div class="callout bad"><b>这里藏着一个真实 bug：<code>error: null</code> 清不掉旧值。</b><code>updateMessage</code> 用 <code>SET error = COALESCE($5, error)</code> 实现「只更新传了的字段」，但 <code>COALESCE(null, error)</code> 返回原值 —— 所以重新生成成功后，<code>error</code> 字段永远清不掉，前端可能一直显示上次的失败信息。详见 3.14 第 4 条。</div>
+
+      <h2><span class="sn">4.9</span>getActiveMessageId · 264-266 · 对外 ⚠️ 死代码</h2>
+      <pre><span class="kw">export function</span> getActiveMessageId(conversationId: string): string | <span class="kw">null</span> {
+  <span class="kw">return</span> conversationLock.get(conversationId) ?? <span class="kw">null</span>;
+}</pre>
+      <p class="note">全仓库 <code>grep</code> 结果：<b>零调用</b>。路由层实际用的是 <code>findInFlightMessage</code>（查数据库）。两者区别解释了为什么它被淘汰：</p>
+      <table>
+        <thead><tr><th></th><th><code>getActiveMessageId</code></th><th><code>findInFlightMessage</code></th></tr></thead>
+        <tbody>
+          <tr><td class="t">数据源</td><td class="d">内存 Map</td><td class="d">数据库 <code>status='streaming'</code></td></tr>
+          <tr><td class="t">速度</td><td class="d">O(1)</td><td class="d">一次查询</td></tr>
+          <tr><td class="t">单进程准确</td><td class="d">✅</td><td class="d">✅</td></tr>
+          <tr><td class="t">重启后准确</td><td class="d">❌ 全空</td><td class="d">✅ 还能看到残留（正是要发现的）</td></tr>
+        </tbody>
+      </table>
+      <p class="note"><code>GET /conversations/:id</code> 的目的是「刷新后告诉我该不该续流」—— <b>这个场景恰恰需要能看见「重启残留」</b>，所以必须查库。</p>
+
+      <h2><span class="sn">4.10</span>startGeneration · 298-318 · 内部</h2>
+      <pre><span class="kw">function</span> startGeneration(input: { messageId; conversationId; userId; query }): <span class="kw">void</span> {
+  <span class="kw">const</span> state: GenerationState = {
+    ...input,
+    buffer: <span class="st">''</span>,
+    status: <span class="st">'streaming'</span>,
+    abortController: <span class="kw">new</span> AbortController(),
+    subscribers: <span class="kw">new</span> Set(),
+    startedAt: Date.now(),
+  };
+
+  activeGenerations.set(input.messageId, state);
+  conversationLock.set(input.conversationId, input.messageId);
+
+  <span class="cm">// 故意不 await，让路由立刻返回，前端可以马上来订阅</span>
+  <span class="kw">void</span> runGeneration(state);
+}</pre>
+      <p class="note"><b>返回类型是 <code>void</code> 不是 <code>Promise&lt;void&gt;</code></b> —— 从类型上就禁止调用方 <code>await</code> 它。<code>void runGeneration(state)</code> 的 <code>void</code> 是显式告诉 TS「我知道这是个 Promise，我故意不处理」，否则 ESLint 的 <code>no-floating-promises</code> 会报错。</p>
+      <div class="callout"><b>为什么必须在 <code>runGeneration</code> 之前 <code>set</code> 两个 Map</b>：<code>runGeneration</code> 内部第一个 <code>await</code>（<code>buildSystemPrompt</code>）之前，前端可能已经来订阅了。先跑再 set 的话，订阅会走「情况 C → 标记 error」，把自己的活任务误判成僵尸。</div>
+
+      <h2><span class="sn">4.11</span>runGeneration · 320-408 · 内部（发动机本体）</h2>
+
+      <h3>段 1 · 准备工作 · 320-337</h3>
+      <pre><span class="kw">const</span> trace = createLogger(<span class="st">'gen'</span>).with({ msgId: state.messageId.slice(0, 8) });
+<span class="kw">let</span> lastFlush = Date.now();
+
+<span class="cm">/** 节流落库：把内存 buffer 写进数据库 */</span>
+<span class="kw">const</span> flush = <span class="kw">async</span> (force = <span class="kw">false</span>) =&gt; {
+  <span class="kw">if</span> (!force &amp;&amp; Date.now() - lastFlush &lt; FLUSH_INTERVAL_MS) <span class="kw">return</span>;
+  lastFlush = Date.now();
+  <span class="kw">await</span> updateMessage(state.messageId, { content: state.buffer });
+};
+
+<span class="kw">try</span> {
+  <span class="kw">const</span> systemPrompt = <span class="kw">await</span> buildSystemPrompt(state.userId, state.query);
+  <span class="kw">const</span> ctx = <span class="kw">await</span> buildContext(state.conversationId, systemPrompt);
+  trace.info(<span class="st">'开始生成'</span>, { usedTokens: ctx.usedTokens, truncated: ctx.truncated });</pre>
+      <table>
+        <thead><tr><th>细节</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="t"><code>trace</code></td><td class="d">派生子 logger，后面每行日志自动带 <code>msgId</code> 前 8 位。几十条日志里能一眼捞出属于这条消息的</td></tr>
+          <tr><td class="t"><code>flush</code> 闭包</td><td class="d"><code>&lt;500ms</code> 直接 return；<code>≥500ms</code> 写库并重置计时。<b>为什么不每个 token 都写</b>：qwen 每秒吐 20~40 个 token，每个都 UPDATE 一条 1.3KB 行 → 每秒几十次写库 + 几十条 WAL。500ms 是「崩溃最多丢半秒内容」和「写库开销」的平衡</td></tr>
+          <tr><td class="t">两次上下文组装</td><td class="d">顺序不能反：① <code>buildSystemPrompt</code> 用人话去向量库召回长期记忆（内部要调 embedding，几十毫秒）② <code>buildContext</code> 把系统提示 + 中期摘要 + 预算内原文装成 <code>messages[]</code></td></tr>
+        </tbody>
+      </table>
+      <p class="note">⚠️ <b><code>force</code> 参数是死参数</b>。全文件只有一处调用 <code>await flush()</code>（第 346 行），从没传过 <code>true</code>。最终落库走的是直接调 <code>updateMessage</code>，不是 <code>flush(true)</code>。历史遗留，可删。</p>
+
+      <h3>段 2 · 流式循环 · 339-350</h3>
+      <pre><span class="kw">for await</span> (<span class="kw">const</span> ev <span class="kw">of</span> provider.streamChat({
+  messages: ctx.messages,
+  signal: state.abortController.signal,
+})) {
+  <span class="kw">if</span> (ev.type === <span class="st">'delta'</span>) {
+    state.buffer += ev.text;                                   <span class="cm">// ① 内存累积（权威版）</span>
+    broadcast(state, { type: <span class="st">'delta'</span>, text: ev.text });      <span class="cm">// ② 推给订阅者</span>
+    <span class="kw">await</span> flush();                                            <span class="cm">// ③ 可能写库（500ms 节流）</span>
+  } <span class="kw">else if</span> (ev.type === <span class="st">'done'</span>) {
+    state.usage = ev.usage;                                    <span class="cm">// 只存用量，不广播！</span>
+  }
+}</pre>
+      <div class="callout"><b>顺序：<code>buffer</code> → <code>broadcast</code> → <code>flush</code>。</b><code>buffer += text</code> 必须在 broadcast 之前（哪怕 0 个听众，内容也进内存，订阅者来了 snapshot 补）；<code>broadcast</code> 在 <code>flush</code> 之前（用户观感优先，先推再落库，反过来的话每个字都要多等一次 I/O）。</div>
+      <div class="callout bad"><b>模型层的 <code>done</code> 不会转发给前端 —— 只 <code>state.usage = ev.usage</code>。</b>因为此刻内容还在内存 buffer 里没落库，状态也没判定（complete / partial）。前端收到 done 会立刻刷新页面 → 查库 → 少最后几百字。详见后面 <b>SSE 深潜</b>页的「两层事件体系」一节。</div>
+
+      <h3>段 3 · 正常收尾 · 352-383</h3>
+      <pre><span class="kw">const</span> aborted = state.abortController.signal.aborted;
+<span class="kw">const</span> finalStatus = aborted ? <span class="st">'partial'</span> : <span class="st">'complete'</span>;
+
+<span class="cm">// 强制落库最终结果</span>
+<span class="kw">await</span> updateMessage(state.messageId, {
+  content: state.buffer, status: finalStatus, usage: state.usage ?? <span class="kw">null</span>,
+});
+
+state.status = finalStatus;
+trace.info(<span class="st">'生成结束'</span>, { ... });
+broadcast(state, { type: <span class="st">'done'</span>, status: finalStatus, usage: state.usage });</pre>
+      <div class="callout good"><b>先落库，再广播 —— 必须遵守的顺序。</b><br/>
+      <code>updateMessage(终态)</code> → 保证前端收到 done 时数据库已经一致<br/>
+      <code>broadcast(done)</code> → 前端收到后立刻刷新也能看到完整内容<br/><br/>
+      反过来（先广播后落库）就是典型的「事件时序导致的数据不一致」：前端收到 done → 关 SSE → 刷新 → 查库 → 少最后几个字。</div>
+      <p class="note"><b><code>aborted</code> 的判定依赖 provider 行为</b>：用户中断时 <code>for await</code> 是<b>正常退出</b>的（provider 里 <code>if (err.name === 'AbortError') return;</code> 吞掉了异常），所以走到这里时 <code>signal.aborted === true</code> → 标 <code>partial</code> 而不是 <code>complete</code>。<br/>
+      <b><code>partial</code> 和 <code>error</code> 的区别</b>：<code>partial</code> = 用户主动停的，内容可用；<code>error</code> = 模型挂了，内容可能为空。</p>
+      <pre><span class="cm">// 异步抽取长期记忆：故意不 await，失败也绝不影响本次对话</span>
+<span class="kw">if</span> (state.buffer.trim().length &gt; 0) {
+  <span class="kw">void</span> extractAndSaveMemories({ userId, conversationId, userContent: state.query, assistantContent: state.buffer });
+  compressIfNeededAsync(state.conversationId);
+}</pre>
+      <div class="callout"><b>为什么这俩坚决不 await</b>：<code>extractAndSaveMemories</code> 要调一次模型（即使本地也要 1~3 秒），<code>compressIfNeeded</code> 可能要调一次模型。如果 await，<code>runGeneration</code> 迟迟不结束 → <code>finally</code> 迟迟不释放 <code>conversationLock</code> → <b>用户在这几秒内发下一条消息会收到 409</b>。这是真实的体验灾难。</div>
+
+      <h3>段 4 · 异常收尾 · 384-401</h3>
+      <pre>} <span class="kw">catch</span> (err) {
+  <span class="kw">const</span> aborted = state.abortController.signal.aborted;
+  <span class="kw">const</span> status = aborted ? <span class="st">'partial'</span> : <span class="st">'error'</span>;
+  <span class="kw">const</span> message = aborted ? <span class="kw">undefined</span> : (err <span class="kw">as</span> Error).message;
+
+  trace.error(<span class="st">'生成失败'</span>, { aborted, message });
+
+  <span class="cm">// 失败也要把已生成的部分留住，不要整条消息丢掉</span>
+  <span class="kw">await</span> updateMessage(state.messageId, {
+    content: state.buffer, status, error: message ?? <span class="kw">null</span>, usage: state.usage ?? <span class="kw">null</span>,
+  });
+
+  state.status = status;
+  state.error = message;
+  broadcast(state, { type: <span class="st">'done'</span>, status, usage: state.usage, error: message });
+} <span class="kw">finally</span> {</pre>
+      <table>
+        <thead><tr><th>关键点</th><th>为什么</th></tr></thead>
+        <tbody>
+          <tr><td class="d"><b>失败也保留 <code>state.buffer</code></b></td><td class="d">已经吐出来的 200 字不该因为第 201 字报错就全丢。渐进式降级 —— 用户至少能读到有用的部分</td></tr>
+          <tr><td class="d"><b>catch 里也要判断 <code>aborted</code></b></td><td class="d">中断时抛 AbortError 也可能走到这里（取决于 provider 细节）。用户停的就标 <code>partial</code>，不该把主动操作显示成红色错误</td></tr>
+        </tbody>
+      </table>
+
+      <h3>段 5 · finally · 402-407</h3>
+      <pre>} <span class="kw">finally</span> {
+  <span class="cm">// 无论成败都要释放锁，否则这个会话将永久无法再发消息</span>
+  state.subscribers.clear();
+  activeGenerations.delete(state.messageId);
+  conversationLock.delete(state.conversationId);
+}</pre>
+      <table>
+        <thead><tr><th>漏了什么</th><th>后果</th></tr></thead>
+        <tbody>
+          <tr><td class="t">subscribers.clear()</td><td class="d">已结束任务的回调还挂在 state 上。虽然 state 会被删，但如果某处还持有引用就泄漏</td></tr>
+          <tr><td class="t">activeGenerations.delete()</td><td class="d">后续订阅会命中「情况 A」→ 拿到已终态 state → 发 done 就结束，<b>内容永远是旧的</b></td></tr>
+          <tr><td class="t">conversationLock.delete()</td><td class="d"><b>这个会话永远无法再发消息</b>（每次 409）。最致命的一个</td></tr>
+        </tbody>
+      </table>
+      <p class="note"><code>finally</code> 保证无论正常结束、抛异常、还是 <code>return</code> 都会执行。对比「在每个 return 前手动清理」，迟早漏一个。</p>
+
+      <h2><span class="sn">4.12</span>recoverStaleGenerations · 415-421 · 启动兜底</h2>
+      <pre><span class="kw">export async function</span> recoverStaleGenerations(): Promise&lt;<span class="kw">void</span>&gt; {
+  <span class="kw">const</span> { failStaleStreaming } = <span class="kw">await import</span>(<span class="st">'../repositories/message.repo.js'</span>);
+  <span class="kw">const</span> count = <span class="kw">await</span> failStaleStreaming();
+  <span class="kw">if</span> (count &gt; 0) log.warn(<span class="st">'清理了滞留的生成中消息'</span>, { count });
+}</pre>
+      <p class="note"><b>作用</b>：启动时把全库所有 <code>status='streaming'</code> 的消息标记为 <code>error</code>。<br/>
+      <b>为什么用动态 <code>import()</code></b>：循环依赖。<code>message.repo.ts → conversation.repo.ts → …</code> 静态 import 可能出现「模块还没初始化完就访问」。动态 import 在函数调用时才解析，绕开了。代价是无法静态分析、可能被打包两次。<br/>
+      ⚠️ <b>它是全库扫描，不区分会话</b>：SQL 是 <code>WHERE status = 'streaming'</code> 无其他条件。多实例部署会误杀其他实例正在跑的任务 —— 又一个「单实例假设」。</p>
+
+      <h2><span class="sn">4.13</span>findInFlightMessage · 424-426 · 对外</h2>
+      <pre><span class="kw">export async function</span> findInFlightMessage(conversationId: string): Promise&lt;Message | <span class="kw">null</span>&gt; {
+  <span class="kw">return</span> findInFlight(conversationId);
+}</pre>
+      <p class="note"><b>纯透传，一行。存在的唯一理由是分层</b>：路由层不该直接 import repository。删掉它就需要在 <code>routes/conversations.ts</code> 里 import <code>repositories/message.repo.js</code>，破坏「routes 只依赖 services」的约束。<br/>
+      它的返回值被塞进 <code>GET /conversations/:id</code> 的响应，前端拿到非 null 就自动 subscribe —— 这就是刷新恢复的全部触发条件。</p>
+
+      <h2><span class="sn">4.14</span>五个值得注意的实现细节（含 2 个真实缺陷）</h2>
+      <table>
+        <thead><tr><th>#</th><th>发现</th><th>性质</th></tr></thead>
+        <tbody>
+          <tr><td class="t">1</td><td class="d"><code>broadcast</code> 只推给「这条消息的 subscribers」，不是全局</td><td><span class="tag warn">命名误导</span></td></tr>
+          <tr><td class="t">2</td><td class="d"><code>getActiveMessageId</code> 全仓库零调用</td><td><span class="tag warn">死代码</span></td></tr>
+          <tr><td class="t">3</td><td class="d"><code>flush(force)</code> 的 <code>force</code> 参数从未传 <code>true</code></td><td><span class="tag warn">死参数</span></td></tr>
+          <tr><td class="t">4</td><td class="d"><code>updateMessage</code> 用 <code>COALESCE</code> 做部分更新 → <code>error: null</code> <b>清不掉</b>旧值</td><td><span class="tag warn">真实 BUG</span></td></tr>
+          <tr><td class="t">5</td><td class="d"><code>recoverStaleGenerations</code> 全库扫 streaming，不区分实例</td><td><span class="tag warn">单实例假设</span></td></tr>
+        </tbody>
+      </table>
+      <h3>第 4 条展开：为什么 <code>error: null</code> 清不掉</h3>
+      <pre><span class="cm">// repositories/message.repo.ts</span>
+UPDATE messages
+   SET content = COALESCE($2, content),
+       error   = COALESCE($5, error),   <span class="cm">← COALESCE(null, error) = error</span>
+       updated_at = now()
+ WHERE id = $1</pre>
+      <p class="note">调用方传 <code>null</code> 的语义在 <code>COALESCE</code> 下永远是「不修改」，所以「把 error 置回 NULL」这个操作根本没法表达。<br/>
+      <b>修法</b>：给 <code>updateMessage</code> 换一个哨兵值（传 <code>undefined</code> 表示不改、传 <code>null</code> 表示清空），或者拆成 <code>updateContent</code> / <code>clearError</code> 两个函数。改动很小但要同步改 <code>regenerate</code> 和 <code>runGeneration</code> 两处调用。</p>
+
+      <div class="callout good"><b>一句话总结这 427 行</b>：它只做一件事 —— <b>让「生成」这个长任务不依附任何 HTTP 连接</b>。用两个 Map 记住「谁在跑」和「谁在看」，用 <code>buffer</code> 做内存权威版本 + 500ms 节流落库，用 <code>snapshot</code>/<code>delta</code> 两种语义让前端无论何时接入都能还原正确内容，用 <code>finally</code> 保证锁一定释放。</div>
+
+      <div class="page-foot"><span>05 / 09 · SERVICE</span><span class="nx" data-goto="5">SSE 深潜 →</span></div>
+    </section>
+
+    <!-- ================= 05 SSE 深潜 ================= -->
+    <section class="page" data-page="5">
+      <header class="page-head">
+        <div class="page-kicker">SSE · 05</div>
+        <h1 class="page-title">一个永不结束的<br/>HTTP 响应</h1>
+        <p class="page-lead">SSE 不需要握手、不需要协议升级、不需要特殊库 —— <em>就是多次 res.write()</em>。这一页从字节级讲清楚它怎么跑通，以及为什么 <code>done</code> 出现四次却只有两种含义。</p>
+      </header>
+
+      <h2><span class="sn">5.1</span>和普通接口的**唯一**区别</h2>
+      <div class="vs">
+        <div class="vs__col" style="padding:16px 20px;">
+          <div class="vs__k" style="color:var(--ink-dim);font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;">普通 JSON 响应</div>
+          <pre style="margin:0;border:none;background:transparent;padding:0;font-size:11.5px;">HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 42          <span class="cm">← 关键</span>
+
+{"answer":"你好"}
+<span class="cm">← 发完就关</span></pre>
+        </div>
+        <div class="vs__col" style="padding:16px 20px;">
+          <div class="vs__k" style="color:var(--ok);font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;">SSE 响应</div>
+          <pre style="margin:0;border:none;background:transparent;padding:0;font-size:11.5px;">HTTP/1.1 200 OK
+Content-Type: text/event-stream
+Transfer-Encoding: chunked   <span class="cm">← 关键</span>
+
+: connected\n\n
+data: {"type":"delta",...}\n\n
+data: {"type":"done"}\n\n
+<span class="cm">← 服务端主动 end</span></pre>
+        </div>
+      </div>
+      <div class="callout"><b>没有 <code>Content-Length</code>，所以浏览器不知道什么时候该停 —— 就一直读。</b>服务端随时可以往里再写一段。这就是「推送」的全部秘密：<b>它不是一个特殊协议，就是一个至今没写完的响应。</b></div>
+
+      <h2><span class="sn">5.2</span>reply.hijack() 前后能做什么</h2>
+      <pre><span class="cm">// 接管响应：告诉 Fastify「剩余部分我自己写」，避免它再动这个 socket</span>
+reply.hijack();
+<span class="kw">const</span> raw = reply.raw;   <span class="cm">// 裸的 Node ServerResponse</span></pre>
+      <table>
+        <thead><tr><th>Fastify 的默认行为</th><th>hijack 之前</th><th>hijack 之后</th></tr></thead>
+        <tbody>
+          <tr><td class="d">序列化 handler 的返回值</td><td class="d">✅</td><td class="d">❌ 禁用</td></tr>
+          <tr><td class="d">设置 <code>Content-Length</code></td><td class="d">✅</td><td class="d">❌ 禁用</td></tr>
+          <tr><td class="d">自动 <code>res.end()</code></td><td class="d">✅</td><td class="d">❌ 禁用</td></tr>
+          <tr><td class="d">调用 <code>onResponse</code> hook（耗时日志）</td><td class="d">✅</td><td class="d">✅ 仍会</td></tr>
+          <tr><td class="d">错误处理器自动接管</td><td class="d">✅</td><td class="d">❌ <b>所以 try/catch 要自己写</b></td></tr>
+        </tbody>
+      </table>
+      <div class="callout bad"><b>SSE 接口的铁律：能失败的事情全放在 <code>writeHead</code> 之前。</b><br/>
+      <code>hijack</code> 之前：可以 <code>throw</code> → Fastify 帮你返回 404 JSON<br/>
+      <code>hijack</code> 之后：状态码已经 200 写出去了，<b>再也改不了</b><br/>
+      所以代码里第一步是 <code>getMessage(id)</code> 查存在，不存在就 <code>throw errors.notFound</code>。</div>
+
+      <h2><span class="sn">5.3</span>逐行拆解这 52 行</h2>
+
+      <h3>① 先做正常的错误处理 · 83-88</h3>
+      <pre>app.get(<span class="st">'/api/messages/:id/stream'</span>, <span class="kw">async</span> (req, reply) =&gt; {
+  <span class="kw">const</span> { id } = req.params <span class="kw">as</span> { id: string };
+
+  <span class="cm">// 先确认消息存在，不存在就正常返回 404（此时还没切到 SSE 模式）</span>
+  <span class="kw">const</span> message = <span class="kw">await</span> getMessage(id);
+  <span class="kw">if</span> (!message) <span class="kw">throw</span> errors.notFound(<span class="st">'消息不存在'</span>);</pre>
+
+      <h3>② 抢过控制权 · 90-92</h3>
+      <pre>reply.hijack();
+<span class="kw">const</span> raw = reply.raw;</pre>
+
+      <h3>③ 四个响应头 + 一个注释帧 · 94-102</h3>
+      <pre>raw.writeHead(200, {
+  <span class="st">'Content-Type'</span>: <span class="st">'text/event-stream; charset=utf-8'</span>,
+  <span class="st">'Cache-Control'</span>: <span class="st">'no-cache, no-transform'</span>,
+  Connection: <span class="st">'keep-alive'</span>,
+  <span class="cm">// 关掉 nginx/网关的缓冲，否则流式会被「攒批」，一句话等半天才出现</span>
+  <span class="st">'X-Accel-Buffering'</span>: <span class="st">'no'</span>,
+});
+<span class="cm">// 立刻吐一个注释行，让浏览器知道连接已建立（规范允许 `:` 开头的注释行）</span>
+raw.write(<span class="st">': connected\n\n'</span>);</pre>
+      <table>
+        <thead><tr><th>Header</th><th>作用</th><th>不写会怎样</th></tr></thead>
+        <tbody>
+          <tr><td><code>Content-Type: text/event-stream</code></td><td class="d">告诉 <code>EventSource</code> 这是 SSE</td><td class="d">浏览器 <code>onerror</code>，不解析</td></tr>
+          <tr><td><code>Cache-Control: no-cache, no-transform</code></td><td class="d">禁用缓存 + 禁止代理转换格式</td><td class="d">中间代理可能压缩 / 缓存</td></tr>
+          <tr><td><code>Connection: keep-alive</code></td><td class="d">保持长连接</td><td class="d">HTTP/1.1 下多为默认，写上更稳</td></tr>
+          <tr><td><code>X-Accel-Buffering: no</code></td><td class="d"><b>Nginx 专用</b>：禁止 <code>proxy_buffering</code></td><td class="d">Nginx 攒够 4KB 才吐一次 → 「一句话等半天才整段出现」</td></tr>
+        </tbody>
+      </table>
+      <p class="note"><code>: connected\n\n</code> 是 <b>SSE 规范里的注释帧</b>：冒号开头的行浏览器完全忽略内容，只当作心跳。两个真实作用 —— ① 让 <code>EventSource</code> 尽快触发 <code>onopen</code> ② <b>打破某些代理的「等首字节才转发」策略</b>，让响应立刻开始流动。</p>
+
+      <h3>④ writeEvent 闭包 · 104-119 · 真正的发送函数</h3>
+      <pre><span class="kw">const</span> writeEvent = (ev: GenEvent) =&gt; {
+  <span class="kw">if</span> (closed) <span class="kw">return</span>;
+  <span class="kw">try</span> {
+    raw.write(<span class="st">`data: ${JSON.stringify(ev)}\n\n`</span>);
+    <span class="kw">if</span> (ev.type === <span class="st">'done'</span>) {
+      raw.end();
+      closed = <span class="kw">true</span>;
+    }
+  } <span class="kw">catch</span> {
+    closed = <span class="kw">true</span>;
+  }
+};</pre>
+      <div class="callout"><b>整个 SSE 实现的核心只有 12 行。</b><br/>
+      <code>if (closed) return</code> → 不往已关闭的 socket 写<br/>
+      <code>raw.write(...)</code> → 写一帧<br/>
+      <code>done</code> 时 <code>raw.end()</code> → 告诉 Node 这个响应写完了，可以释放 socket<br/>
+      <code>catch</code> 里置位 → 写失败说明连接已死，后面都别试</div>
+
+      <h3>⑤ 挂上订阅 + 监听断开 · 121-133</h3>
+      <pre><span class="kw">try</span> {
+  unsubscribe = <span class="kw">await</span> subscribe(id, writeEvent);
+} <span class="kw">catch</span> (err) {
+  log.error(<span class="st">'订阅失败'</span>, { id, message: (err <span class="kw">as</span> Error).message });
+  writeEvent({ type: <span class="st">'done'</span>, status: <span class="st">'error'</span>, error: (err <span class="kw">as</span> Error).message });
+  <span class="kw">return</span>;
+}
+
+<span class="cm">// 浏览器关闭标签页 / 刷新时，服务端会收到 close 事件，用来退订</span>
+req.raw.on(<span class="st">'close'</span>, () =&gt; {
+  closed = <span class="kw">true</span>;
+  unsubscribe?.();
+});</pre>
+      <p class="note"><b><code>subscribe(id, writeEvent)</code> 把「怎么发」注入服务层</b> —— 服务层从此只调 <code>writeEvent(ev)</code>，不碰 socket。<br/>
+      <b>try/catch 是 hijack 的代价</b>：Fastify 不会再兜错误，所以 <code>subscribe</code> 抛错时必须自己写一帧 <code>done(error)</code> 再 return，否则前端收到一个永远没有响应的空流。<br/>
+      <b><code>unsubscribe?.()</code> 用可选链</b>：如果 <code>subscribe</code> 在 try 里抛错了，<code>unsubscribe</code> 还是 <code>null</code>。</p>
+
+      <h2><span class="sn">5.4</span>帧格式：字节级</h2>
+      <pre>第 97 字节开始 →  "data:"    <span class="cm">← 字段名</span>
+                  " "        <span class="cm">← 分隔（规范里可有可无）</span>
+                  "{...}"    <span class="cm">← 值（单行 JSON）</span>
+                  "\n"       <span class="cm">← 字段结束</span>
+                  "\n"       <span class="cm">← 【帧结束】</span>
+
+第 98 字节开始 →  下一帧...</pre>
+      <div class="callout bad"><b><code>\n\n</code> 是绝对不能少第二个 <code>\n</code> 的。</b>少了它浏览器会认为「这条消息还没完」，一直缓存着不派发 —— 表现就是「服务端在发，前端一点反应都没有」。<b>这是自己手写 SSE 最常见的 bug。</b></div>
+      <table>
+        <thead><tr><th>规范字段</th><th>本项目</th><th>原因</th></tr></thead>
+        <tbody>
+          <tr><td><code>data:</code></td><td class="d">✅ 唯一使用</td><td class="d">所有事件靠 JSON 里的 <code>type</code> 区分</td></tr>
+          <tr><td><code>event:</code></td><td class="d">❌</td><td class="d">用它前端要 <code>es.addEventListener('delta', fn)</code>，多写几个监听器；统一走 <code>onmessage</code> 更省</td></tr>
+          <tr><td><code>id:</code></td><td class="d">❌</td><td class="d">用于断线重连时带 <code>Last-Event-ID</code> 做精确续传。本项目用 <code>snapshot</code> 全量重放替代，更简单</td></tr>
+          <tr><td><code>retry:</code></td><td class="d">❌</td><td class="d">我们<b>主动关闭</b> <code>EventSource</code>，不让它自动重连</td></tr>
+        </tbody>
+      </table>
+
+      <h2><span class="sn">5.5</span>listener 注册的唯一位置 + 三级退订</h2>
+      <pre><span class="cm">// chat.service.ts:224  —— 全项目唯一的 add</span>
+state.subscribers.add(onEvent);
+<span class="kw">return</span> () =&gt; { state.subscribers.delete(onEvent); };</pre>
+      <p class="note">这个 <code>onEvent</code> 就是路由层的 <code>writeEvent</code>。流动图：</p>
+      <pre>chat.service.ts                routes/chat.ts                浏览器
+broadcast(state, ev)
+   └─ for (cb of subscribers)
+        └─ cb(ev)  ────────►  writeEvent(ev)
+                                 └─ raw.write(...)  ────►  es.onmessage</pre>
+      <div class="callout"><b>service 不知道 SSE 的存在，它只知道「有 N 个回调要接收事件」。</b><code>raw.write</code> 这些 HTTP 细节全在路由层。这就是分层的价值 —— 将来换成 WebSocket，只改 <code>writeEvent</code> 一个函数。</div>
+      <h3>三级退订</h3>
+      <table>
+        <thead><tr><th>级别</th><th>位置</th><th>作用</th></tr></thead>
+        <tbody>
+          <tr><td class="t">① 判断</td><td><code>writeEvent</code> 首行</td><td class="d"><code>if (closed) return</code> —— 不往死 socket 写</td></tr>
+          <tr><td class="t">② 摘除</td><td><code>req.raw.on('close')</code></td><td class="d">浏览器关页 / 刷新 → TCP 断开 → <code>subscribers.delete</code></td></tr>
+          <tr><td class="t">③ 清空</td><td><code>runGeneration</code> 的 <code>finally</code></td><td class="d">任务结束 <code>clear()</code>，不管还有没有标签页挂着</td></tr>
+        </tbody>
+      </table>
+      <p class="note"><b>为什么 ① 和 ② 都要有</b>：<code>close</code> 事件是异步的，可能比下一次 <code>broadcast</code> 晚几毫秒。那一瞬间 <code>writeEvent</code> 还在 Set 里，若没有 <code>closed</code> 判断，<code>raw.write</code> 会往已断开 socket 写 → 抛错。<code>broadcast</code> 里的 try/catch 兜住了，但那是「最后一道」，不该常态化依赖。</p>
+
+      <h2><span class="sn">5.6</span>生产者 / 消费者：两条独立的时间线</h2>
+      <pre>   生产者（runGeneration）                    消费者（subscribe）
+   ═══════════════════════                   ═════════════════════════
+
+t=0    POST /messages
+       createTurn()
+         └─ startGeneration()
+              ├─ activeGenerations.set()      <span class="cm">← 任务表有了</span>
+              ├─ conversationLock.set()
+              └─ void runGeneration()  ──────── 立刻开始跑
+                   （subscribers = ∅ ，没人听）
+t=15   HTTP 响应返回
+         { assistantMessage }  ─────────────►  前端渲染空白气泡
+t=20                                            new EventSource('/stream')
+                                                 └─ GET 路由 handler
+                                                      ├─ reply.hijack()
+                                                      ├─ raw.write(': connected')
+                                                      ├─ 定义 writeEvent
+                                                      └─ await subscribe(id, writeEvent)
+                                                           │
+                                                           ├─ 命中 activeGenerations ✅
+                                                           ├─ if (buffer) onEvent(snapshot)
+                                                           └─ subscribers.add(writeEvent)  <span class="cm">★ 注册在此刻</span>
+t=800  for await 收到第一个 delta
+         ├─ buffer += '你'
+         └─ broadcast(delta)
+              └─ cb(writeEvent) ──────────────►  es.onmessage → 追加渲染
+...
+t=5s   流结束
+        ├─ await updateMessage(终态)   <span class="cm">← 先落库</span>
+        ├─ broadcast(done)  ─────────────►  writeEvent → raw.write + raw.end()
+        └─ finally: subscribers.clear() / 删两个 Map</pre>
+      <div class="callout bad"><b>注意 t=0 到 t=20 这 20 毫秒：生成任务已经开跑了，<code>subscribers</code> 是空集合。</b>如果这期间模型吐了字，<code>broadcast</code> 会遍历空 Set —— 事件直接丢弃，没有任何人收到。<br/><br/>
+      这就是为什么需要 <code>buffer</code>：<code>buffer += text</code> 在 <code>broadcast</code> <b>之前</b>。哪怕一个听众都没有，内容也进了内存；等订阅者来了，用 <code>snapshot(buffer)</code> 一次性补给它。<br/><br/>
+      <b>一句话：增量可以丢，最终状态不能丢。</b>这是这套设计能容错的根本原因。</div>
+      <h3>两种「listener 从未注册」的情况</h3>
+      <ul class="plain">
+        <li><b>用户发完消息立刻关页面</b> —— <code>createTurn</code> 返回后没来得及 <code>new EventSource</code>。<code>subscribers</code> 全程为 <code>∅</code>，所有 broadcast 空转。<b>但生成照跑、落库照写</b>，下次打开直接拿到完整内容。</li>
+        <li><b>生成早就结束，此时才订阅</b> —— 走「情况 B」，直接 <code>onEvent</code> 三次以内就结束，<b>根本不进 Set</b>。返回的 <code>() =&gt; {}</code> 是空操作。</li>
+      </ul>
+
+      <h2><span class="sn">5.7</span>推送频率：实测，不是配置</h2>
+      <table>
+        <thead><tr><th>耗时</th><th>字符数</th><th>输出 token</th><th>token/s</th><th>推送间隔</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td class="t">20.87s</td><td class="t">1,387</td><td class="t">671</td><td class="t">32.1</td><td class="t">31 ms</td><td class="d">杨辉三角（含代码）</td></tr>
+          <tr><td class="t">13.44s</td><td class="t">1,863</td><td class="t">579</td><td class="t">43.1</td><td class="t">23 ms</td><td class="d">Python 快排</td></tr>
+          <tr><td class="t">10.42s</td><td class="t">372</td><td class="t">200</td><td class="t">19.2</td><td class="t">52 ms</td><td class="d">ReAct Agent 解释</td></tr>
+          <tr><td class="t">8.06s</td><td class="t">109</td><td class="t">50</td><td class="t">6.2</td><td class="t">161 ms</td><td class="d">SSE 概念（短）</td></tr>
+          <tr><td class="t">0.96s</td><td class="t">20</td><td class="t">21</td><td class="t">21.9</td><td class="t">46 ms</td><td class="d">1 到 10</td></tr>
+          <tr><td class="t">8.67s</td><td class="t">29</td><td class="t">22</td><td class="t">2.5</td><td class="t">394 ms</td><td class="d">⚠️ 首次调用要加载模型进显存</td></tr>
+        </tbody>
+      </table>
+      <p class="note">M4 Pro + qwen2.5:7b ≈ <b>20~45 token/s</b>，即每 <b>23~50ms</b> 推一个 delta。</p>
+      <div class="callout"><b>推送频率不是一个数字，是一条由模型决定的曲线。</b>代码里根本没有定时器 —— <code>for await</code> 收到一个 <code>delta</code> 就 <code>broadcast</code> 一次。模型停 200ms，前端也停 200ms。<b>推送节奏 1:1 复制了模型的吐字节奏。</b></div>
+      <h3>两个频率必须分清</h3>
+      <table>
+        <thead><tr><th></th><th>推送 <code>broadcast</code></th><th>落库 <code>flush</code></th></tr></thead>
+        <tbody>
+          <tr><td class="t">频率</td><td class="d">不固定，随模型</td><td class="d"><b>固定 500ms</b></td></tr>
+          <tr><td class="t">实测</td><td class="d">~32 次/秒</td><td class="d">2 次/秒</td></tr>
+          <tr><td class="t">开销</td><td class="d">几十字节 socket 写</td><td class="d">1.3KB 行 + WAL</td></tr>
+          <tr><td class="t">比例</td><td colspan="2" class="d"><b>16 : 1</b> —— 用户看到前者，数据库记后者</td></tr>
+        </tbody>
+      </table>
+      <p class="note"><b>为什么不每个 token 都落库</b>：32 token/s × 一次 1.3KB UPDATE = 每秒 32 次写库 + 32 条 WAL。500ms 节流后一轮 20 秒的生成只写 42 次。<b>为什么是 500ms</b>：崩溃最多丢半秒内容（约 15 个字，用户几乎无感），再长就会明显「卡住」，再短收益几乎为零。</p>
+      <h3>前端也没节流：每个 token 一次重渲染</h3>
+      <p class="note">一秒 32 次 <code>setMessages</code> → 一秒 32 次 React 渲染消息列表。<b>现在够用</b>（32Hz 比人眼 60Hz 还低，React 19 调度很快）。但如果换成 60~100 token/s 的云端模型，<b>开始出现明显掉帧</b>，尤其消息列表长的时候。标准优化是 RAF 批处理，把渲染上限压到 60 次/秒。当前项目没做 —— 对本地 7B 是过度设计。</p>
+
+      <h2><span class="sn">5.8</span>两层事件体系：为什么 <code>done</code> 出现四次却只有两种含义</h2>
+      <pre><span class="cm">第 1 层  模型层 StreamEvent        llm/types.ts:35</span>
+         ├─ delta   <span class="cm">模型吐了几个字</span>
+         └─ done    <span class="cm">这次 HTTP 流结束了</span>
+
+<span class="cm">第 2 层  传输层 GenEvent           chat.service.ts:67</span>
+         ├─ snapshot  <span class="cm">补历史（模型层根本没有这个概念）</span>
+         ├─ delta     <span class="cm">增量</span>
+         └─ done      <span class="cm">已落库、状态已确定</span></pre>
+      <table>
+        <thead><tr><th>名义</th><th>层</th><th>生产者</th><th>时机</th><th>前端收到</th></tr></thead>
+        <tbody>
+          <tr><td class="t">delta（模型层）</td><td class="d">1</td><td class="t">ollama.ts:110</td><td class="d">模型吐一个 token</td><td class="d">❌ 不直接收</td></tr>
+          <tr><td class="t">delta（传输层）</td><td class="d">2</td><td class="t">chat.service.ts:345</td><td class="d"><b>同一时刻</b>转手就推</td><td class="d">追加到气泡</td></tr>
+          <tr><td class="t">done（模型层）</td><td class="d">1</td><td class="t">ollama.ts:115</td><td class="d">模型这次 HTTP 流结束</td><td class="d">❌ 不直接收</td></tr>
+          <tr><td class="t">done（传输层）</td><td class="d">2</td><td class="t">chat.service.ts:370</td><td class="d"><b>落库之后</b></td><td class="d">关连接 + 定状态</td></tr>
+          <tr><td class="t">snapshot</td><td class="d">2</td><td class="t">chat.service.ts:213</td><td class="d">订阅那一刻</td><td class="d">覆盖整个气泡</td></tr>
+        </tbody>
+      </table>
+      <p class="note"><code>delta</code> 是 1:1 透传（服务端只加了记账 <code>buffer += text</code>），<code>done</code> 是服务端<b>重造</b>的。</p>
+      <h3>为什么 done 必须重造，不能直接转发</h3>
+      <pre>如果直接转发模型层的 done：
+  模型层 done（流结束）
+       │
+       ├─ broadcast(done) ──► 前端收到 → es.close() → 用户看到完整内容
+       │
+       └─ await updateMessage(...)   <span class="cm">← 落库还没开始！</span>
+
+用户此刻按 F5：
+  GET /conversations/:id → 查库 → 最后几百字还没写进去 → <span class="cm">「少了一截」</span></pre>
+      <div class="callout good"><b>所以第 2 层 <code>done</code> 的真正含义是：</b>「内容已落库 + 状态已判定，你现在刷新页面看到的和屏幕上完全一致。」它比模型层 done 晚了大概 10~50ms（一次 UPDATE 的时间）。</div>
+
+      <h2><span class="sn">5.9</span>一个必须知道的前端陷阱：raw.end() 会触发 onerror</h2>
+      <p class="note">按 SSE 规范，<b>服务端主动关闭连接 = 异常断开</b>，<code>EventSource</code> 会 ① 触发 <code>onerror</code> ② 默认 3 秒后自动重连（除非主动 <code>es.close()</code>）。</p>
+      <pre><span class="cm">// 前端 onmessage 收到 done 的第一时间</span>
+<span class="kw">if</span> (ev.type === <span class="st">'done'</span>) finish();   <span class="cm">// finish 里 es.close()</span></pre>
+      <p class="note">只要 <code>done</code> 帧成功到达，就一定先 <code>close()</code> 再让 <code>raw.end()</code> 生效，所以不会重连。</p>
+      <pre><span class="cm">// 但如果 done 帧丢了（网络抖动），就会走到：</span>
+es.onerror = () =&gt; {
+  finish();
+  <span class="kw">void</span> reloadMessages();   <span class="cm">// 让「服务端真实状态」说话，而不是盲目重连</span>
+};</pre>
+      <p class="note">先 <code>close()</code> 掐掉重连，再用一次普通 <code>GET</code> 拿真相 —— 比盲目重连可靠（重连可能又立刻断，白抖一轮 UI）。</p>
+
+      <h2><span class="sn">5.10</span>为什么不用 WebSocket</h2>
+      <table>
+        <thead><tr><th></th><th>SSE（本项目）</th><th>WebSocket</th></tr></thead>
+        <tbody>
+          <tr><td class="t">方向</td><td class="d">单向 服务端→客户端</td><td class="d">双向</td></tr>
+          <tr><td class="t">协议</td><td class="d">普通 HTTP</td><td class="d">需要 Upgrade 握手</td></tr>
+          <tr><td class="t">调试</td><td class="d"><code>curl -N</code> 直接看</td><td class="d">要专用工具</td></tr>
+          <tr><td class="t">代理兼容</td><td class="d">极好（就是 HTTP）</td><td class="d">某些老代理会掐 Upgrade</td></tr>
+          <tr><td class="t">断线恢复</td><td class="d">浏览器内置重连</td><td class="d">要自己实现</td></tr>
+          <tr><td class="t">本项目需要</td><td class="d">只推不收 ✅</td><td class="d">收也得用，但这里用不到</td></tr>
+        </tbody>
+      </table>
+      <p class="note">对话场景是严格的「一问 → 一答流」，客户端中途没有要推的东西。为了单向推送引入双向通道，等于为了用锤子把螺丝钉敲进去。</p>
+      <div class="callout bad"><b>唯一真实的 SSE 限制</b>：HTTP/1.1 下浏览器对同一域名最多 <b>6 个并发连接</b>。开 7 个标签页各订阅一条流，第 7 个会排队。HTTP/2 下多路复用，没这个问题。</div>
+
+      <div class="callout good"><b>一句话总结这 52 行</b>：SSE = 一个 contentType 是 <code>text/event-stream</code> 的、永不主动 end 的 HTTP 响应。实现只有三步：<code>hijack()</code> 抢过 socket 控制权 → <code>writeHead</code> 声明一个流 → 每次想推送就 <code>raw.write("data: {...}\n\n")</code>，最后一个 <code>done</code> 后 <code>raw.end()</code>。<br/><br/>
+      服务端不认识 <code>EventSource</code>，它只是在往一个响应体里写字节；前端也不认识 Fastify，它只是在一条永不结束的响应里读 <code>data:</code> 行。<b>中间的约定只有 <code>\n\n</code> 这个双换行。</b></div>
+
+      <div class="page-foot"><span>06 / 09 · SSE</span><span class="nx" data-goto="6">前端设计 →</span></div>
+    </section>
+
+
+    <!-- ================= 06 前端 ================= -->
+    <section class="page" data-page="6">
+      <header class="page-head">
+        <div class="page-kicker">CLIENT · 06</div>
+        <h1 class="page-title">前端不持有<br/>任何历史真相</h1>
+        <p class="page-lead">前端的 <code>messages</code> 数组只做三件事：渲染气泡、判断能否发送、判断要不要续流。<em>历史永远从后端读</em>，发消息只带这一句。所有复杂度集中在一个 393 行的 <code>useChat</code> 里。</p>
+      </header>
+
+      <h2><span class="sn">6.1</span>组件树与文件行数</h2>
+      <pre>App.tsx (138)                    <span class="cm">// 布局 + 编排，无业务逻辑</span>
+├── Sidebar.tsx (107)             <span class="cm">// 会话列表 / 新建 / 删除 / 相对时间</span>
+├── MessageBubble.tsx (80)        <span class="cm">// 单条气泡 + 复制 + 重新生成 + 状态条</span>
+│   └── Markdown.tsx (85)         <span class="cm">// 自研极简渲染：代码块 / 行内码 / 粗体</span>
+├── Composer.tsx (86)             <span class="cm">// 自适应高度 / Enter 发送 / 生成中变「停止」</span>
+└── MemoryDrawer.tsx (83)         <span class="cm">// 记忆库抽屉：可见 + 可删</span>
+
+hooks/useChat.ts (393)            <span class="cm">// ★ 全部状态机在这里 ★</span>
+api/client.ts (163)               <span class="cm">// 唯一 fetch 出口 + 统一 ApiError</span>
+main.tsx (18)                     <span class="cm">// createRoot + StrictMode</span>
+styles/index.css (828)            <span class="cm">// CSS 变量 + 暗色模式，无 UI 库</span></pre>
+      <p class="note">合计 <b>1,981 行</b>（9 个 <code>.ts/.tsx</code> + 1 个 <code>.css</code>）。零第三方 UI 依赖，运行时只有 react / react-dom。</p>
+
+      <h2><span class="sn">6.2</span>状态表：六个 state，谁改它</h2>
+      <table>
+        <thead><tr><th>state</th><th>类型</th><th>含义</th><th>写入方</th></tr></thead>
+        <tbody>
+          <tr><td><code>conversations</code></td><td class="t">Conversation[]</td><td class="d">侧栏列表</td><td class="d">初始化 / open / new / remove / send 后刷新时间</td></tr>
+          <tr><td><code>currentId</code></td><td class="t">string | null</td><td class="d">当前会话 UUID</td><td class="d"><code>openConversation</code> / <code>newConversation</code></td></tr>
+          <tr><td><code>messages</code></td><td class="t">Message[]</td><td class="d">消息流（唯一渲染源）</td><td class="d"><code>openConversation</code> 全量覆盖 / <code>sendMessage</code> 乐观追加 / SSE <code>onmessage</code> 局部改一条 / <code>reloadMessages</code></td></tr>
+          <tr><td><code>streamingId</code></td><td class="t">string | null</td><td class="d">正在生成的助手消息 ID</td><td class="d"><code>subscribe()</code> 置位 / <code>finish()</code> 清空</td></tr>
+          <tr><td><code>loading</code></td><td class="t">boolean</td><td class="d">首屏 / 切会话加载中</td><td class="d"><code>openConversation</code> 前后</td></tr>
+          <tr><td><code>error</code></td><td class="t">string | null</td><td class="d">顶部红色横幅文案</td><td class="d">各 <code>catch</code> / <code>clearError</code></td></tr>
+        </tbody>
+      </table>
+      <div class="callout"><b>注意：没有 <code>isGenerating</code> 这种布尔量。</b><code>streamingId</code> 一个字段同时表达了三件事：是否在生成、哪条消息在生成、这条消息该不该显示光标。<code>Boolean(streamingId)</code> 就是「是否忙」。</div>
+
+      <h2><span class="sn">6.3</span>三段式生命周期</h2>
+      <div class="flow">
+        <div class="flow-step"><span class="n">P1</span><span class="t"><b>发送</b> —— 生成 <code>clientMsgId = crypto.randomUUID()</code>，先乐观插入两个临时气泡，再 POST 落库，拿到真实 <code>assistantMessage.id</code></span></div>
+        <div class="flow-step"><span class="n">P2</span><span class="t"><b>订阅</b> —— <code>new EventSource('/api/messages/:id/stream')</code>。<code>snapshot</code> 覆盖、<code>delta</code> 追加、<code>done</code> 收尾</span></div>
+        <div class="flow-step"><span class="n">P3</span><span class="t"><b>恢复</b> —— 刷新后读 URL 的 <code>?c=</code>，GET 会话详情；若 <code>inFlightMessageId</code> 非空则自动重订阅</span></div>
+      </div>
+
+      <h2><span class="sn">6.4</span>SSE 消费：一个 setMessages 里分清两种语义</h2>
+      <pre>es.onmessage = (e: MessageEvent&lt;string&gt;) =&gt; {
+  <span class="kw">let</span> ev: StreamEvent;
+  <span class="kw">try</span> { ev = JSON.parse(e.data); } <span class="kw">catch</span> { <span class="kw">return</span>; }   <span class="cm">// 注释行/坏帧直接忽略</span>
+
+  setMessages((prev) =&gt; {
+    <span class="kw">const</span> idx = prev.findIndex((m) =&gt; m.id === messageId);
+    <span class="kw">if</span> (idx === -1) <span class="kw">return</span> prev;              <span class="cm">// 切会话后旧连接的消息不污染新列表</span>
+    <span class="kw">const</span> cur = prev[idx]!;
+    <span class="kw">const</span> next = prev.slice();
+    <span class="kw">if</span> (ev.type === <span class="st">'snapshot'</span>) {
+      next[idx] = { ...cur, content: ev.text, status: <span class="st">'streaming'</span> };        <span class="cm">// 覆盖</span>
+    } <span class="kw">else if</span> (ev.type === <span class="st">'delta'</span>) {
+      next[idx] = { ...cur, content: cur.content + ev.text, status: <span class="st">'streaming'</span> }; <span class="cm">// 追加</span>
+    } <span class="kw">else if</span> (ev.type === <span class="st">'done'</span>) {
+      next[idx] = { ...cur, status: ev.status, error: ev.error ?? <span class="kw">null</span>, usage: ev.usage ?? cur.usage };
+    }
+    <span class="kw">return</span> next;
+  });
+
+  <span class="kw">if</span> (ev.type === <span class="st">'done'</span>) finish();     <span class="cm">// 关闭连接 + 清 streamingId</span>
+};</pre>
+      <div class="callout good"><b>为什么只用 <code>id</code> 定位而不按索引？</b>因为乐观 UI 的临时气泡 id 与真实 id 不同，SSE 到达时真实气泡一定已在数组里。按 id 找永远准；按索引找在「发送中途又新建会话」这类边界会错位。</div>
+
+      <h2><span class="sn">6.5</span>乐观 UI：先给反馈，再用真数据替换</h2>
+      <pre><span class="kw">const</span> clientMsgId = crypto.randomUUID();
+
+<span class="kw">const</span> optimisticUser: Message = {
+  id: <span class="st">`tmp-user-${clientMsgId}`</span>, seq: -1, role: <span class="st">'user'</span>, status: <span class="st">'complete'</span>, content: text, ...
+};
+<span class="kw">const</span> optimisticAssistant: Message = {
+  ...optimisticUser, id: <span class="st">`tmp-assistant-${clientMsgId}`</span>, role: <span class="st">'assistant'</span>, content: <span class="st">''</span>, status: <span class="st">'streaming'</span>,
+};
+
+setMessages((prev) =&gt; [...prev, optimisticUser, optimisticAssistant]);   <span class="cm">// 立刻可见</span>
+
+<span class="kw">const</span> res = <span class="kw">await</span> api.sendMessage(currentId, text, clientMsgId);
+
+setMessages((prev) =&gt; {                                               <span class="cm">// 换成真数据</span>
+  <span class="kw">const</span> rest = prev.filter((m) =&gt; m.id !== optimisticUser.id &amp;&amp; m.id !== optimisticAssistant.id);
+  <span class="kw">return</span> [...rest, res.userMessage, res.assistantMessage];
+});
+
+subscribe(res.assistantMessage.id);</pre>
+      <table>
+        <thead><tr><th>场景</th><th>表现</th><th>原因</th></tr></thead>
+        <tbody>
+          <tr><td class="t">网络正常</td><td class="d">气泡瞬间出现，几十毫秒后被真实数据替换（视觉无跳动）</td><td class="d">临时 id 与真实 id 不同，但内容一致</td></tr>
+          <tr><td class="t">POST 失败</td><td class="d">两个临时气泡被移除，顶部出错误横幅</td><td class="d"><code>catch</code> 里 filter 掉临时 id</td></tr>
+          <tr><td class="t">重试 / 双击</td><td class="d">返回 <code>replay: true</code> + 历史结果，不重复调模型</td><td class="d">后端 <code>clientMsgId</code> 幂等</td></tr>
+        </tbody>
+      </table>
+
+      <h2><span class="sn">6.6</span>刷新恢复：整个过程只发生在一个 if 里</h2>
+      <pre>浏览器                                      服务端
+  │
+  │  GET /api/conversations/:id
+  │ ────────────────────────────────────────&gt;
+  │                                         查 messages 全量
+  │                                         查 status='streaming' 的那条
+  │ &lt;────────────────────────────────────────
+  │  { conversation, messages[20], inFlightMessageId }
+  │
+  │  if (data.inFlightMessageId) subscribe(id)      <span class="cm">// ← 全部魔法这行</span>
+  │
+  │  GET /api/messages/:id/stream
+  │ ────────────────────────────────────────&gt;
+  │                                         命中内存 Map
+  │ &lt;────────────────────────────────────────
+  │  data: {"type":"snapshot","text":"已生成的 25 字"}
+  │ &lt;────────────────────────────────────────
+  │  data: {"type":"delta","text":"后续增量…"}
+  │  data: {"type":"done","status":"complete"}</pre>
+      <p class="note">注意顺序：先 <code>snapshot</code> 覆盖，再 <code>delta</code> 追加。如果只有 <code>delta</code>，刷新后会出现「库里 20 字 + 回放 25 字 = 45 字」的重复。</p>
+
+      <h2><span class="sn">6.7</span>三个容易被写错的细节</h2>
+
+      <h3>① SSE 断开时不自动重连，而是重拉一次真相</h3>
+      <pre>es.onerror = () =&gt; {
+  finish();
+  <span class="kw">void</span> reloadMessages();   <span class="cm">// 让「服务端真实状态」说话，而不是盲目重连</span>
+};</pre>
+      <p class="note">EventSource 默认会自己无限重连。但这里生成任务可能早已结束（收到过 done 只是在网络上丢了），盲目重连会拿到一个立刻结束的连接，白白抖一轮 UI。重拉会话详情更确定。</p>
+
+      <h3>② 自动滚动只在「本来就在底部附近」时执行</h3>
+      <pre><span class="kw">const</span> nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight &lt; 220;
+<span class="kw">if</span> (nearBottom || chat.messages.length &lt;= 2) {
+  el.scrollTop = el.scrollHeight;
+}</pre>
+      <p class="note">否则用户往上翻历史记录时，会被每一帧新 delta 强行拽回最底部 —— 这是很多 demo 的真实体验灾难。</p>
+
+      <h3>③ 会话 ID 同步到 URL，用 replaceState 而不是 pushState</h3>
+      <pre>url.searchParams.set(<span class="st">'c'</span>, currentId);
+window.history.replaceState(<span class="kw">null</span>, <span class="st">''</span>, url.toString());</pre>
+      <p class="note">刷新后能停在同一会话。<code>replaceState</code> 不产生历史记录，否则切 10 个会话后按后退键要按 10 次才回到上个页面。</p>
+
+      <h2><span class="sn">6.8</span>为什么 Markdown 渲染要自己写</h2>
+      <div class="vs">
+        <div class="vs__col" style="padding:14px 18px;">
+          <div class="vs__k" style="color:var(--warn);font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;">引入 react-markdown</div>
+          <p>依赖体积大、插件链重</p>
+          <p><b>更关键：XSS 风险</b>。第三方库若配置不当，模型输出里的 <code>&lt;img onerror&gt;</code> 会被真实执行</p>
+        </div>
+        <div class="vs__col" style="padding:14px 18px;">
+          <div class="vs__k" style="color:var(--ok);font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;">自研 85 行</div>
+          <p>全部用 React 元素渲染，<b>零 innerHTML</b></p>
+          <p>模型吐任何 HTML 标签都只会被当纯文本显示，天然免疫 XSS</p>
+        </div>
+      </div>
+      <pre><span class="cm">// 行内格式：用捕获组切分，split 结果会保留分隔符本身</span>
+<span class="kw">const</span> tokens = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g);
+<span class="kw">return</span> tokens.map((token, i) =&gt; {
+  <span class="kw">if</span> (token.startsWith(<span class="st">'`'</span>) &amp;&amp; token.endsWith(<span class="st">'`'</span>)) <span class="kw">return</span> &lt;code key={i}&gt;{token.slice(1, -1)}&lt;/code&gt;;
+  <span class="kw">if</span> (token.startsWith(<span class="st">'**'</span>)) <span class="kw">return</span> &lt;strong key={i}&gt;{token.slice(2, -2)}&lt;/strong&gt;;
+  <span class="kw">return</span> &lt;span key={i}&gt;{token}&lt;/span&gt;;
+});</pre>
+      <p class="note">支持范围刻意收窄：<code>```lang</code> 代码块（带语言标签 + 复制按钮）、行内 <code>`code`</code>、<code>**粗体**</code>、保留换行。这覆盖模型回复 95% 的场景，不支持表格和嵌套列表 —— 需要时再加，代价很低。</p>
+
+      <h2><span class="sn">6.9</span>输入框的四个交互约定</h2>
+      <div class="grid2">
+        <div class="card"><div class="k">KEYBOARD</div><div class="v">Enter 发送</div><div class="s">Shift+Enter 换行。中文输入法组合态下（<code>isComposing</code>）按 Enter 不发送 —— 否则每次选词都会误发。</div></div>
+        <div class="card"><div class="k">DURING STREAMING</div><div class="v">可输入不可发</div><div class="s">发送按钮变成「停止」。草稿保留，等 done 后可直接发。</div></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><div class="k">HEIGHT</div><div class="v">自适应 220px</div><div class="s"><code>height:auto</code> → 读 <code>scrollHeight</code> → <code>min(…, 220)</code>。超过后内部滚动。</div></div>
+        <div class="card"><div class="k">DISABLED</div><div class="v">无会话时禁用</div><div class="s"><code>disabled={!currentId}</code>。首次启动会自动建一个空会话，实际很少触发。</div></div>
+      </div>
+
+      <h2><span class="sn">6.10</span>SSE 订阅时机：全站只有三个入口</h2>
+      <p class="note">后端 <code>/api/messages/:id/stream</code> 谁都能 GET，但前端只有三处会真正发起这条长连接。三处都调用同一个 <code>subscribe()</code>（<code>useChat.ts:96</code>），它<b>不走</b> <code>api/client.ts</code>，而是直接用原生 <code>new EventSource(...)</code>（<code>:100</code>）——因为 <code>EventSource</code> 本身就是流式协议，包装进通用 <code>request()</code> 反而别扭。函数第一行是 <code>closeStream()</code>，保证全局任何时刻只有一条 SSE 连接，绝无并发流。</p>
+
+      <table>
+        <thead><tr><th>入口</th><th>行号</th><th>触发时机</th><th>拿到的 messageId</th></tr></thead>
+        <tbody>
+          <tr><td class="t">sendMessage</td><td class="d"><code>:285</code></td><td class="d">用户发送新消息，POST 成功后</td><td class="d"><code>res.assistantMessage.id</code>（服务端刚建的空消息）</td></tr>
+          <tr><td class="t">openConversation</td><td class="d"><code>:173</code></td><td class="d">切换会话 / 刷新页面，<b>且</b> <code>inFlightMessageId</code> 非空</td><td class="d"><code>data.inFlightMessageId</code>（库里 <code>status='streaming'</code> 的那条）</td></tr>
+          <tr><td class="t">regenerate</td><td class="d"><code>:323</code></td><td class="d">用户点某条回复的「重新生成」</td><td class="d">该条助手消息自身的 <code>id</code></td></tr>
+        </tbody>
+      </table>
+
+      <div class="callout good"><b>为什么只有这三个？</b>因为「需要实时看 token 一个个往外冒」的场景只有三种：<b>第一次生成</b>、<b>刷新/切回时接住进行中的生成</b>、<b>重新生成</b>。其余所有操作（新建/删除会话、拉历史、看记忆库）都是一次性 HTTP，拿完即结束，不需要长连接。</div>
+
+      <h3>用户操作 → 网络请求 · 完整映射</h3>
+      <pre>用户动作              前端函数            网络请求
+────────────────────────────────────────────────────────────────────────────────
+打开页面              init              GET    /api/conversations             <span class="cm">// 拉侧栏列表</span>
+                                       GET    /api/conversations/:id         <span class="cm">// 若 URL 带 ?c=</span>
+点「+ 新对话」        newConversation   POST   /api/conversations             <span class="cm">// 建空会话</span>
+点侧栏某会话          openConversation  GET    /api/conversations/:id         <span class="cm">// messages[] + inFlight</span>
+                                       └─ 若 inFlight → GET /api/messages/:id/stream  <span class="cm">// SSE ★</span>
+输入并发送            sendMessage       POST   /api/conversations/:id/messages <span class="cm">// 落库并起生成</span>
+                                       └─              GET /api/messages/:id/stream  <span class="cm">// SSE ★</span>
+生成中点「停止」      stopGeneration    POST   /api/messages/:id/abort        <span class="cm">// 后端广播 done(partial)</span>
+点「重新生成」        regenerate        POST   /api/messages/:id/regenerate   <span class="cm">// 清空重跑</span>
+                                       └─              GET /api/messages/:id/stream  <span class="cm">// SSE ★</span>
+删除会话              deleteConversation DELETE /api/conversations/:id
+打开记忆抽屉          listMemories      GET    /api/memories
+删除一条记忆          deleteMemory      DELETE /api/memories/:id
+SSE 意外断开          onerror           GET    /api/conversations/:id         <span class="cm">// 重拉真相，不盲目重连</span></pre>
+      <p class="note">看这张表能立刻发现：<b>只有带 ★ 的三条是 SSE</b>，其余全是一次性请求。SSE 不是「打开页面就一直连着」，它严格绑定「某条消息正在生成」这件事 —— 消息 <code>done</code> 之后连接立即关闭（<code>finish()</code> → <code>es.close()</code>），页面进入完全静态的 HTTP 世界。</p>
+
+      <div class="page-foot"><span>07 / 09 · CLIENT</span><span class="nx" data-goto="7">设计决策与取舍 →</span></div>
+    </section>
+
+    <div hidden id="anchor-4"></div>
+    <!-- ================= 07 设计决策 ================= -->
+    <section class="page" data-page="7">
+      <header class="page-head">
+        <div class="page-kicker">DECISIONS · 07</div>
+        <h1 class="page-title">十条决策，<br/>和它们付出的代价</h1>
+        <p class="page-lead">每条决策都有备选方案。这里同时写出<em>为什么选它</em>和<em>它贵在哪</em>——只讲好处的架构文档没有价值。</p>
+      </header>
+
+      <h2><span class="sn">7.1</span>决策清单</h2>
+      <table>
+        <thead><tr><th>#</th><th>决策</th><th>被放弃的方案</th><th>理由与代价</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="t">01</td>
+            <td><b>会话内排序用 <code>seq</code></b></td>
+            <td class="d"><code>created_at</code> 排序</td>
+            <td class="d">并发写入时时间戳会撞甚至乱序。代价：多维护一个 <code>last_seq</code> 计数器和一条 UPDATE。</td>
+          </tr>
+          <tr>
+            <td class="t">02</td>
+            <td><b>一行一条消息（append-only）</b></td>
+            <td class="d">会话表里存一个 <code>history</code> 大字段，每轮 UPDATE</td>
+            <td class="d">单字段方案写入量 O(N²)（20 轮要写 5000 字符 vs 实际 512），且并发 UPDATE 会直接丢消息。代价：读历史需要一次 JOIN / 一条 SELECT。</td>
+          </tr>
+          <tr>
+            <td class="t">03</td>
+            <td><b>生成任务与 HTTP 连接解耦</b></td>
+            <td class="d">POST 直接返回 SSE 流，连接断开即终止生成</td>
+            <td class="d">刷新页面不会白跑。代价：需要一个进程内任务表（<code>activeGenerations</code>），且多实例部署时必须换成 Redis。</td>
+          </tr>
+          <tr>
+            <td class="t">04</td>
+            <td><b>写消息、订阅流拆成两个接口</b></td>
+            <td class="d">一个 POST 里直接返回流</td>
+            <td class="d">EventSource 只能 GET，拆开后「续流」变成幂等操作。代价：前端要发两次请求。</td>
+          </tr>
+          <tr>
+            <td class="t">05</td>
+            <td><b><code>snapshot</code> 与 <code>delta</code> 双语义</b></td>
+            <td class="d">统一叫 <code>chunk</code>，前端自己判断</td>
+            <td class="d">回放必须覆盖、增量必须追加，混淆就会文字重复。代价：多一个事件类型，多两行前端分支。</td>
+          </tr>
+          <tr>
+            <td class="t">06</td>
+            <td><b>三层记忆而不是一层</b></td>
+            <td class="d">只保留最近 N 条原文；或全量塞 + 靠模型自己扛</td>
+            <td class="d">单层方案 30 轮后模型对前半段彻底失忆。代价：两套异步任务（摘要压缩 + 事实抽取），都是额外模型调用。</td>
+          </tr>
+          <tr>
+            <td class="t">07</td>
+            <td><b>本地 Ollama 而非云端 API</b></td>
+            <td class="d">智谱 / DeepSeek / OpenRouter</td>
+            <td class="d">零成本、完全离线、不碰任何公司资源。代价：qwen2.5:7b 能力有限，抽取记忆需要 few-shot 才能稳定输出 JSON。</td>
+          </tr>
+          <tr>
+            <td class="t">08</td>
+            <td><b>自研 Markdown（85 行）</b></td>
+            <td class="d">react-markdown + 插件链</td>
+            <td class="d">零 innerHTML → 天然免疫 XSS。代价：不支持表格 / 嵌套列表，能力刻意收窄。</td>
+          </tr>
+          <tr>
+            <td class="t">09</td>
+            <td><b>纯 CSS，无 UI 库</b></td>
+            <td class="d">Tailwind / shadcn / antd</td>
+            <td class="d">828 行 CSS 换取零构建依赖、零版本风险。代价：组件样式需手写，复用性靠 class 命名约定。</td>
+          </tr>
+          <tr>
+            <td class="t">10</td>
+            <td><b>长度校验放应用层</b></td>
+            <td class="d"><code>VARCHAR(20000)</code> + 数据库约束</td>
+            <td class="d">PG 里 <code>TEXT</code> 与 <code>VARCHAR</code> 性能完全一致（同为 varlena），DB 只该保证结构。代价：绕过应用直连 DB 时没有兜底。</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2><span class="sn">7.2</span>被明确拒绝的四种做法</h2>
+      <ul class="plain">
+        <li><b>前端每轮上传全部历史。</b> 传输量随轮数线性涨，且「谁说的算」变成客户端责任 —— 客户端改一行 JS 就能伪造别人的对话记录。</li>
+        <li><b>一个 POST 直接把 SSE 流回来。</b> 看起来少一个接口，但刷新后无法续流（历史请求已经结束了），整个「不丢对话」的能力直接消失。</li>
+        <li><b>用 WebSocket。</b> 双向通道在这里是浪费：对话是严格的「一问、一答流」，不需要客户端中途推送。SSE 走普通 HTTP，能过任何代理，还能用 <code>curl</code> 直接调试。</li>
+        <li><b>把 tool_call / 思考过程单独建表。</b> Agent 的消息类型会持续增加，单表 + <code>role</code> + <code>status</code> 扩展最省事。真需要结构化时再抽表，那时数据形状也稳定了。</li>
+      </ul>
+
+      <h2><span class="sn">7.3</span>验收清单：这些能力都实测过</h2>
+      <table>
+        <thead><tr><th>能力</th><th>验证方式</th><th>结论</th></tr></thead>
+        <tbody>
+          <tr><td class="d">流式输出</td><td class="d">qwen2.5:7b 实回复，观察逐字出现</td><td><span class="tag ok">PASS</span></td></tr>
+          <tr><td class="d">断线续流</td><td class="d">生成中刷新页面，自动重订阅并接上</td><td><span class="tag ok">PASS</span></td></tr>
+          <tr><td class="d">snapshot 防重复</td><td class="d">刷新后比对长度，无 45 字异常</td><td><span class="tag ok">PASS</span></td></tr>
+          <tr><td class="d">幂等</td><td class="d">同 <code>clientMsgId</code> 重发，返回 <code>replay: true</code></td><td><span class="tag ok">PASS</span></td></tr>
+          <tr><td class="d">刷新恢复</td><td class="d">靠 <code>inFlightMessageId</code> 判断续流</td><td><span class="tag ok">PASS</span></td></tr>
+          <tr><td class="d">中期摘要</td><td class="d">20 条消息触发，产出 176 字，覆盖到 seq=12，剩 8 条原文</td><td><span class="tag ok">PASS</span></td></tr>
+          <tr><td class="d">长期记忆</td><td class="d">抽到 2 条并写入向量：杭州/北京、Gulu App</td><td><span class="tag ok">PASS</span></td></tr>
+          <tr><td class="d">类型检查</td><td class="d">前后端 <code>tsc --noEmit</code></td><td><span class="tag ok">各 0 错误</span></td></tr>
+          <tr><td class="d">生产构建</td><td class="d"><code>vite build</code> → 238 kB JS / 10.9 kB CSS</td><td><span class="tag ok">PASS</span></td></tr>
+        </tbody>
+      </table>
+
+      <div class="page-foot"><span>08 / 09 · DECISIONS</span><span class="nx" data-goto="8">缺口与演进 →</span></div>
+    </section>
+
+    <!-- ================= 08 缺口 ================= -->
+    <section class="page" data-page="8">
+      <header class="page-head">
+        <div class="page-kicker">GAPS · 08</div>
+        <h1 class="page-title">已知缺口，<br/>按优先级排列</h1>
+        <p class="page-lead">这份清单是诚实的：<em>哪些是真缺口、哪些只是预留</em>。每条都给出可直接落地的修法。</p>
+      </header>
+
+      <h2><span class="sn">8.1</span>P0 · 唯一会「无限长大」的地方</h2>
+      <div class="callout bad"><b><code>memories</code> 表没有 TTL、没有容量上限、没有淘汰策略。</b> 它靠 <code>content_hash</code> 去重，但同一件事的不同表述会重复入库。用户说 1000 次「我在杭州」，可能抽出 300 条相似记忆。向量库没有 TTL = 定时炸弹（HNSW 索引是内存密集型的）。</div>
+      <pre><span class="cm">-- 加访问统计，为淘汰提供依据</span>
+ALTER TABLE memories ADD COLUMN last_recalled_at TIMESTAMPTZ;
+ALTER TABLE memories ADD COLUMN recall_count INTEGER NOT NULL DEFAULT 0;
+
+<span class="cm">-- 每周一次：90 天没被召回、召回次数为 0 的记忆，归档后删</span>
+DELETE FROM memories
+ WHERE created_at &lt; now() - interval <span class="st">'90 days'</span>
+   AND recall_count = 0;</pre>
+      <p class="note">配套改动：<code>searchMemories</code> 命中后异步 <code>UPDATE recall_count = recall_count + 1</code>。不做这步，淘汰策略就没有数据依据。</p>
+
+      <h2><span class="sn">8.2</span>P1 · 两个企业级体验缺口</h2>
+      <div class="grid2">
+        <div class="card">
+          <div class="k">MISSING · 1</div>
+          <div class="v">软删除</div>
+          <div class="s">现在是 <code>ON DELETE CASCADE</code> 物理删，删了会话连消息一起蒸发，用户误删永久丢失。修法：加 <code>archived_at TIMESTAMPTZ</code>，列表查询加 <code>WHERE archived_at IS NULL</code>，「删除」改成写时间戳。</div>
+        </div>
+        <div class="card">
+          <div class="k">MISSING · 2</div>
+          <div class="v">永久记忆</div>
+          <div class="s">现在所有记忆都走向量召回 top-k。用户说「记住我叫王俊凯，以后每次都要叫」这类<b>必须无条件注入</b>的记忆，可能因相似度不到 0.35 被漏掉。修法：加 <code>is_pinned BOOLEAN</code>，<code>buildSystemPrompt</code> 里全量拼 pinned 那几条。</div>
+        </div>
+      </div>
+
+      <h2><span class="sn">8.3</span>P2 · 只是「预留」，还不能真的接第二个人</h2>
+      <table>
+        <thead><tr><th>缺口</th><th>现状</th><th>接 SSO 那天要做什么</th></tr></thead>
+        <tbody>
+          <tr><td class="t">用户隔离</td><td class="d"><code>user_id</code> 字段有、索引有，但 <code>resolveUserId()</code> 永远返回 <code>'local-user'</code></td><td class="d">从 JWT 解析出真实 ID。<b>另外必须补</b>：所有查询带 <code>WHERE user_id = $current</code>（现在 <code>getConversation</code> 只按 <code>id</code> 查，存在越权读）</td></tr>
+          <tr><td class="t">多实例</td><td class="d"><code>activeGenerations</code> / <code>conversationLock</code> 是进程内 Map</td><td class="d">换成 Redis：buffer 存 String，订阅用 Pub/Sub。改动局限在 <code>chat.service.ts</code> 一个文件</td></tr>
+          <tr><td class="t">限流</td><td class="d"><code>RATE_LIMITED</code> 错误码已定义，未使用</td><td class="d">加一层按 <code>user_id</code> 的令牌桶</td></tr>
+        </tbody>
+      </table>
+
+      <h2><span class="sn">8.4</span>P3 · 规模上来之后的工程债</h2>
+      <ul class="plain">
+        <li><b>messages 按月分区。</b> 删旧数据不该是 <code>DELETE</code>（扫全表 + 产生几十 GB WAL + 锁），而应是 <code>DROP PARTITION</code>（元数据操作，毫秒级）。配 <code>pg_partman</code> 自动建 / 自动 drop。改动大，建议真有第二个用户再上。</li>
+        <li><b>向量维度写死 1024。</b> <code>vector(1024)</code> 是 bge-m3 的输出。换 embedding 模型（如 768 维的 bge-base）需要同步改 schema 和写入代码。修法：把维度提到环境变量，migrate 时动态拼 DDL。</li>
+        <li><b>迁移脚本无版本管理。</b> <code>schema.sql</code> 全 <code>IF NOT EXISTS</code> 可重复执行，是刻意简化。真做演进要换 <code>node-pg-migrate</code> / Prisma Migrate，否则「改一个已有列的类型」无法表达。</li>
+        <li><b>无监控告警。</b> 只有慢查询（&gt;200ms）打 warn。应加：库体积阈值、WAL 体积、连接数、<code>truncated=true</code> 的比例。</li>
+      </ul>
+
+      <h2><span class="sn">8.5</span>一句话总结这套系统</h2>
+      <div class="layers">
+        <div class="layer"><span class="lt">DATA</span><span class="lc">3 表 28 字段。<b>行数线性涨，字段长度恒定</b>。历史只追加不改写，删靠 CASCADE 或归档。</span></div>
+        <div class="layer"><span class="lt">SERVER</span><span class="lc">生成任务<b>不依附任何 HTTP 连接</b>。落库与订阅是两条路，<code>snapshot</code> 覆盖 / <code>delta</code> 追加，靠 <code>messageId</code> 路由。</span></div>
+        <div class="layer"><span class="lt">CLIENT</span><span class="lc">不持有历史真相。<b>六个 state 一个 hook</b>，乐观 UI 换真数据，刷新后靠一个 <code>if (inFlightMessageId)</code> 复活。</span></div>
+        <div class="layer"><span class="lt">MEMORY</span><span class="lc">短期原文窗口受 <b>6000 token</b> 预算约束，中期摘要<b>单向吞噬、长度自收敛</b>，长期向量跨会话共享。</span></div>
+      </div>
+
+      <div class="page-foot"><span>09 / 09 · GAPS</span><span class="nx" data-goto="0">← 回到系统全景</span></div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+(function () {
+  var pages = document.querySelectorAll('.page');
+  var items = document.querySelectorAll('.nav-item');
+  var total = pages.length;
+
+  function go(i) {
+    i = Math.max(0, Math.min(total - 1, i));
+    pages.forEach(function (p) { p.classList.toggle('on', p.dataset.page == String(i)); });
+    items.forEach(function (n) { n.classList.toggle('active', n.dataset.page == String(i)); });
+    history.replaceState(null, '', '#' + i);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  document.getElementById('navlist').addEventListener('click', function (e) {
+    var item = e.target.closest('.nav-item');
+    if (!item) return;
+    var i = parseInt(item.dataset.page, 10);
+    if (!isNaN(i)) go(i);
+  });
+
+  document.body.addEventListener('click', function (e) {
+    var nx = e.target.closest('[data-goto]');
+    if (nx) go(parseInt(nx.dataset.goto, 10));
+  });
+
+  document.addEventListener('keydown', function (e) {
+    var cur = parseInt((location.hash || '#0').slice(1), 10) || 0;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') go(cur + 1);
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') go(cur - 1);
+  });
+
+  var start = parseInt((location.hash || '#0').slice(1), 10) || 0;
+  go(start);
+})();
+</script>
+</body>
+</html>

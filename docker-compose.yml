@@ -1,0 +1,38 @@
+# ============================================================================
+# 数据库：PostgreSQL + pgvector 扩展
+# ----------------------------------------------------------------------------
+# 为什么用 pgvector 官方镜像而不是自定义构建？
+#   官方镜像自带 vector 扩展，不用写 Dockerfile 编译，开箱即用。
+#
+# 数据持久化：
+#   用 named volume (pgdata)，`docker compose down` 不删数据，
+#   只有 `docker compose down -v` 才会连数据一起删。
+#
+# 版本选择 pg17：
+#   pgvector 官方维护的镜像 tag，PG 17 是当前稳定大版本。
+# ============================================================================
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: agent-chat-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: agent_local_pwd
+      POSTGRES_DB: agent_chat
+      TZ: Asia/Shanghai
+    ports:
+      # 映射到 5433 而不是默认 5432，避免和你本机可能已有的 Postgres 冲突
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # 健康检查：容器内 pg_isready 通过才算真正就绪，
+      # 避免应用启动时数据库还在初始化导致连接失败
+      test: ["CMD-SHELL", "pg_isready -U agent -d agent_chat"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
