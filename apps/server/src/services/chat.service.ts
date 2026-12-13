@@ -205,7 +205,7 @@ export async function createTurn(input: {
 
   // ---- 4. 第一条用户消息自动生成标题 ----
   if (userMessage.seq === 1) {
-    const title = content.trim().slice(0, 20) || '新对话';
+    const title = content.trim().replace(/\s+/g, ' ').slice(0, 20) || '新对话';
     await updateTitle(conversationId, title);
   }
 
