@@ -909,10 +909,10 @@ npm run start --workspace=apps/server
           <tr><td><code>src/repositories/</code></td><td class="t">527</td><td class="d">4 文件：类型定义（含 <code>ToolInvocation</code>）+ 会话 / 消息 / 记忆三个仓库</td></tr>
           <tr><td><code>src/routes/</code></td><td class="t">287</td><td class="d">3 文件：会话管理 / 对话核心 / 记忆管理</td></tr>
           <tr><td><code>src/services/</code></td><td class="t">1,014</td><td class="d">4 文件：chat 533（含 Agent 循环）· memory 214 · summary 158 · context 109</td></tr>
-          <tr><td><code>src/tools/</code></td><td class="t">398</td><td class="d">4 文件：契约（<code>ToolSpec</code> / <code>ToolCall</code>）+ 注册表 + 2 个工具</td></tr>
+          <tr><td><code>src/tools/</code></td><td class="t">493</td><td class="d">5 文件：契约（<code>ToolSpec</code> / <code>ToolCall</code>）+ 注册表 + 3 个工具（含 1 个外部 HTTP）</td></tr>
         </tbody>
       </table>
-      <p class="note">合计 <b>3,715 行</b>（3,555 行 <code>.ts</code> / 28 个文件 + 160 行 <code>.sql</code>）。其中 <code>chat.service.ts</code> 一个文件占 533 行，是全系统最重的一块。</p>
+      <p class="note">合计 <b>3,813 行</b>（3,653 行 <code>.ts</code> / 28 个文件 + 160 行 <code>.sql</code>）。其中 <code>chat.service.ts</code> 一个文件占 533 行，是全系统最重的一块。</p>
 
       <h2><span class="sn">3.3</span>路由全清单 · 13 条</h2>
       <table>
@@ -1557,7 +1557,8 @@ UPDATE messages
 ├── types.ts             <span class="cm">// Tool 契约：spec（给模型看的说明书）+ execute（干活）</span>
 ├── index.ts             <span class="cm">// 注册表：getToolSpecs() / executeTool()，加工具只改一行</span>
 ├── get-current-time.ts  <span class="cm">// 模型不可能自己知道的确定性事实</span>
-└── calculator.ts        <span class="cm">// 调度场算法，绝不 eval</span></pre>
+├── calculator.ts        <span class="cm">// 调度场算法，绝不 eval</span>
+└── search-github-repos.ts <span class="cm">// 外部 HTTP：超时 / 限流 / 只挑必要字段</span></pre>
       <table>
         <thead><tr><th>设计点</th><th>为什么这么做</th></tr></thead>
         <tbody>
@@ -1951,8 +1952,8 @@ es.onerror = () =&gt; {
 ├── Sidebar.tsx (168)             <span class="cm">// 会话列表：按天分组 / 抽屉开关 / 悬停删除</span>
 ├── ThemeToggle.tsx (77)          <span class="cm">// 亮 / 暗切换：只写 data-theme + localStorage</span>
 ├── MessageBubble.tsx (86)        <span class="cm">// 单条气泡 + 复制 + 重新生成 + 状态条</span>
-│   ├── Markdown.tsx (85)         <span class="cm">// 自研极简渲染：代码块 / 行内码 / 粗体</span>
-│   └── ToolCards.tsx (70)        <span class="cm">// 工具调用卡片：三色状态 + 折叠结果</span>
+│   ├── Markdown.tsx (119)        <span class="cm">// 自研极简渲染：代码块 / 行内码 / 粗体 / 链接 / LaTeX 降级</span>
+│   └── ToolCards.tsx (71)        <span class="cm">// 工具调用卡片：三色状态 + 折叠结果</span>
 ├── Composer.tsx (93)             <span class="cm">// 自适应高度 / Enter 发送 / 生成中变「停止」</span>
 ├── MemoryDrawer.tsx (83)         <span class="cm">// 记忆库抽屉：可见 + 可删</span>
 ├── OceanWaves.tsx (22)           <span class="cm">// 纯装饰海浪：CSS mask 无缝横向滚动</span>
@@ -1961,8 +1962,8 @@ es.onerror = () =&gt; {
 hooks/useChat.ts (420)            <span class="cm">// ★ 全部状态机在这里 ★</span>
 api/client.ts (177)               <span class="cm">// 唯一 fetch 出口 + 统一 ApiError</span>
 main.tsx (18)                     <span class="cm">// createRoot + StrictMode</span>
-styles/index.css (1223)           <span class="cm">// CSS 变量 + data-theme 双主题 + 网格/辉光 + 工具卡片</span></pre>
-      <p class="note">合计 <b>2,706 行</b>（13 个 <code>.ts/.tsx</code> + 1 个 <code>.css</code>）。零第三方 UI 依赖，运行时只有 react / react-dom。</p>
+styles/index.css (1234)           <span class="cm">// CSS 变量 + data-theme 双主题 + 网格/辉光 + 工具卡片</span></pre>
+      <p class="note">合计 <b>2,752 行</b>（13 个 <code>.ts/.tsx</code> + 1 个 <code>.css</code>）。零第三方 UI 依赖，运行时只有 react / react-dom。</p>
       <p class="note">主题不跟随系统：色值全在 <code>:root</code>（浅色）与 <code>[data-theme='dark']</code>（深色）两段变量里，切换只改 <code>&lt;html data-theme&gt;</code>。<code>index.html</code> 的 <code>&lt;head&gt;</code> 里有一段内联脚本，在 React 挂载前先把上次选择写进 DOM，避免首屏「先浅后深」的闪烁。</p>
 
       <h2><span class="sn">6.2</span>状态表：六个 state，谁改它</h2>
@@ -2341,7 +2342,7 @@ DELETE FROM memories
         <li><b>向量维度写死 1024。</b> <code>vector(1024)</code> 是 bge-m3 的输出。换 embedding 模型（如 768 维的 bge-base）需要同步改 schema 和写入代码。修法：把维度提到环境变量，migrate 时动态拼 DDL。</li>
         <li><b>迁移脚本无版本管理。</b> <code>schema.sql</code> 全 <code>IF NOT EXISTS</code> 可重复执行，是刻意简化。真做演进要换 <code>node-pg-migrate</code> / Prisma Migrate，否则「改一个已有列的类型」无法表达。</li>
         <li><b>无监控告警。</b> 只有慢查询（&gt;200ms）打 warn。应加：库体积阈值、WAL 体积、连接数、<code>truncated=true</code> 的比例。</li>
-        <li><b>工具层只有 2 个确定性工具。</b> <code>get_current_time</code> / <code>calculator</code> 都是纯函数、无副作用、无外部依赖——它们验证了「工具闭环」跑得通，但还不构成真正的 Agent。接 <b>HTTP / RPC</b> 工具的成本其实很低（在 <code>execute</code> 里加一次带超时的请求即可），真正的缺口是：<b>MCP 客户端</b>（接 MCP server 动态拿工具清单）、<b>检索类工具</b>（web 搜索 / 本地文档）、<b>写操作工具</b>（发消息、改文件，需权限确认）。当前 <code>tools/index.ts</code> 注册表是硬编码数组，接 MCP 时要把注册表换成「静态工具 + 动态发现」的合并。</li>
+        <li><b>工具层只有 3 个工具。</b> <code>get_current_time</code> / <code>calculator</code> 是纯函数，<code>search_github_repos</code> 是第一个外部 HTTP 工具（超时 + 限流处理 + 输出裁剪）。它们验证了「工具闭环」跑得通，但还不构成完整的 Agent。缺口是：<b>MCP 客户端</b>（接 MCP server 动态拿工具清单）、<b>更多检索类工具</b>（web 搜索 / 本地文档）、<b>写操作工具</b>（发消息、改文件，需权限确认）。当前 <code>tools/index.ts</code> 注册表是硬编码数组，接 MCP 时要把注册表换成「静态工具 + 动态发现」的合并。</li>
       </ul>
 
       <h2><span class="sn">8.5</span>一句话总结这套系统</h2>

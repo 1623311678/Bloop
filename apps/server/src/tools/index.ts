@@ -13,9 +13,10 @@
 import type { ToolSpec } from '../llm/types.js';
 import { calculator } from './calculator.js';
 import { getCurrentTime } from './get-current-time.js';
+import { searchGithubRepos } from './search-github-repos.js';
 import type { Tool, ToolExecution } from './types.js';
 
-const TOOLS: Tool[] = [getCurrentTime, calculator];
+const TOOLS: Tool[] = [getCurrentTime, calculator, searchGithubRepos];
 
 const registry = new Map(TOOLS.map((tool) => [tool.spec.name, tool]));
 

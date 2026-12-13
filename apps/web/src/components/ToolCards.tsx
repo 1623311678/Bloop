@@ -19,6 +19,7 @@ import type { ToolInvocation } from '../api/client';
 const TOOL_LABELS: Record<string, string> = {
   get_current_time: '获取当前时间',
   calculator: '计算器',
+  search_github_repos: '搜索 GitHub 仓库',
 };
 
 /** 把参数压成一行给人看，例如 expression: "1+1" */

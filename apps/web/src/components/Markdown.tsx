@@ -14,6 +14,7 @@
  *   - 代码块 ```lang
  *   - 行内代码 `code`
  *   - 粗体 **text**
+ *   - 链接 [text](https://...)，只允许 http/https
  *   - 换行（保留原始换行）
  *   - LaTeX 降级：\(...\) / \times 等转成普通文本（不引入 KaTeX）
  */
@@ -66,16 +67,26 @@ function normalizeLatex(text: string): string {
     .replace(/\\[,;:!]/g, '');
 }
 
-/** 行内格式：`代码` 和 **粗体** */
+/** 行内格式：`代码`、**粗体**、[文字](https://...) */
 function renderInline(text: string): ReactNode[] {
   // 用捕获组切分，split 的结果会保留分隔符本身
-  const tokens = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g);
+  const tokens = text.split(
+    /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g,
+  );
   return tokens.map((token, i) => {
     if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
       return <code key={i}>{token.slice(1, -1)}</code>;
     }
     if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
       return <strong key={i}>{token.slice(2, -2)}</strong>;
+    }
+    const link = token.match(/^\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)$/);
+    if (link) {
+      return (
+        <a key={i} href={link[2]} target="_blank" rel="noreferrer noopener">
+          {link[1]}
+        </a>
+      );
     }
     return <span key={i}>{token}</span>;
   });
