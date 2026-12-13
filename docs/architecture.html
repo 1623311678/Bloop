@@ -1805,18 +1805,22 @@ es.onerror = () =&gt; {
       </header>
 
       <h2><span class="sn">6.1</span>组件树与文件行数</h2>
-      <pre>App.tsx (138)                    <span class="cm">// 布局 + 编排，无业务逻辑</span>
-├── Sidebar.tsx (107)             <span class="cm">// 会话列表 / 新建 / 删除 / 相对时间</span>
+      <pre>App.tsx (144)                    <span class="cm">// 布局 + 编排，无业务逻辑</span>
+├── Sidebar.tsx (108)             <span class="cm">// 会话列表 / 新建 / 删除 / 相对时间</span>
+├── ThemeToggle.tsx (77)          <span class="cm">// 亮 / 暗切换：只写 data-theme + localStorage</span>
 ├── MessageBubble.tsx (80)        <span class="cm">// 单条气泡 + 复制 + 重新生成 + 状态条</span>
 │   └── Markdown.tsx (85)         <span class="cm">// 自研极简渲染：代码块 / 行内码 / 粗体</span>
 ├── Composer.tsx (86)             <span class="cm">// 自适应高度 / Enter 发送 / 生成中变「停止」</span>
-└── MemoryDrawer.tsx (83)         <span class="cm">// 记忆库抽屉：可见 + 可删</span>
+├── MemoryDrawer.tsx (83)         <span class="cm">// 记忆库抽屉：可见 + 可删</span>
+├── OceanWaves.tsx (22)           <span class="cm">// 纯装饰海浪：CSS mask 无缝横向滚动</span>
+└── Logo.tsx (23)                 <span class="cm">// /bloop.png 的尺寸包装</span>
 
 hooks/useChat.ts (393)            <span class="cm">// ★ 全部状态机在这里 ★</span>
 api/client.ts (163)               <span class="cm">// 唯一 fetch 出口 + 统一 ApiError</span>
 main.tsx (18)                     <span class="cm">// createRoot + StrictMode</span>
-styles/index.css (828)            <span class="cm">// CSS 变量 + 暗色模式，无 UI 库</span></pre>
-      <p class="note">合计 <b>1,981 行</b>（9 个 <code>.ts/.tsx</code> + 1 个 <code>.css</code>）。零第三方 UI 依赖，运行时只有 react / react-dom。</p>
+styles/index.css (931)            <span class="cm">// CSS 变量 + data-theme 双主题 + 网格/辉光</span></pre>
+      <p class="note">合计 <b>2,213 行</b>（12 个 <code>.ts/.tsx</code> + 1 个 <code>.css</code>）。零第三方 UI 依赖，运行时只有 react / react-dom。</p>
+      <p class="note">主题不跟随系统：色值全在 <code>:root</code>（浅色）与 <code>[data-theme='dark']</code>（深色）两段变量里，切换只改 <code>&lt;html data-theme&gt;</code>。<code>index.html</code> 的 <code>&lt;head&gt;</code> 里有一段内联脚本，在 React 挂载前先把上次选择写进 DOM，避免首屏「先浅后深」的闪烁。</p>
 
       <h2><span class="sn">6.2</span>状态表：六个 state，谁改它</h2>
       <table>
@@ -2068,7 +2072,7 @@ SSE 意外断开          onerror           GET    /api/conversations/:id       
             <td class="t">09</td>
             <td><b>纯 CSS，无 UI 库</b></td>
             <td class="d">Tailwind / shadcn / antd</td>
-            <td class="d">828 行 CSS 换取零构建依赖、零版本风险。代价：组件样式需手写，复用性靠 class 命名约定。</td>
+            <td class="d">931 行 CSS 换取零构建依赖、零版本风险。代价：组件样式需手写，复用性靠 class 命名约定。</td>
           </tr>
           <tr>
             <td class="t">10</td>

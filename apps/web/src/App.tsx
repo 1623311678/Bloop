@@ -20,6 +20,7 @@ import { MemoryDrawer } from './components/MemoryDrawer';
 import { MessageBubble } from './components/MessageBubble';
 import { OceanWaves } from './components/OceanWaves';
 import { Sidebar } from './components/Sidebar';
+import { ThemeToggle } from './components/ThemeToggle';
 import { useChat } from './hooks/useChat';
 
 /** 空会话时展示的快捷问题，降低「不知道问什么」的门槛 */
@@ -76,6 +77,7 @@ export function App() {
               {chat.streamingId ? '生成中' : '就绪'}
             </span>
           </div>
+          <ThemeToggle />
         </header>
 
         <OceanWaves className="chat-wave" />

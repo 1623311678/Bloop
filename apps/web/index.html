@@ -1,13 +1,29 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
     <title>Bloop</title>
     <link rel="icon" type="image/png" href="/bloop.png" />
     <link rel="apple-touch-icon" href="/bloop-180.png" />
-    <!-- 用系统字体栈，避免加载外部字体导致的闪烁 -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <!--
+      首屏防闪：React 还没挂载时，先把用户上次选的主题写到 <html data-theme>，
+      避免「先渲染浅色再跳深色」的闪烁。默认浅色，与 index.css 的 :root 一致。
+    -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('bloop-theme');
+          document.documentElement.setAttribute(
+            'data-theme',
+            saved === 'dark' ? 'dark' : 'light',
+          );
+        } catch (e) {
+          document.documentElement.setAttribute('data-theme', 'light');
+        }
+      })();
+    </script>
+    <!-- 用系统字体栈，不加载外部字体 -->
   </head>
   <body>
     <div id="root"></div>

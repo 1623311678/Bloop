@@ -1,28 +1,35 @@
 /* ============================================================================
  * 全局样式
  * ----------------------------------------------------------------------------
- * 设计取向：海洋蓝调 + 高圆角，配合 Q 版小鲨鱼吉祥物，
- * 底色不是纯白（纯白刺眼，长时间对话容易累）。
+ * 设计取向：未来科技 · 科幻海洋。
+ * 底色是带青色调的冷雾 / 深空，叠加细网格与辉光；强调色用科技蓝青（cyan/teal）。
+ * 主题由 <html data-theme> 手动切换（默认浅色），不再跟随系统：
+ *   浅色 = :root 默认值；深色 = [data-theme='dark'] 覆盖同一批变量。
  * 所有颜色走 CSS 变量，方便一处切换主题。
  * ========================================================================== */
 
 :root {
-  /* 亮色主题：雾蓝白底 + 深海墨蓝文字 + 鲨鱼蓝强调 */
-  --bg: #f2f7fb;
-  --bg-elev: #ffffff;
-  --sidebar-bg: #e7f0f7;
-  --text: #1b2a34;
-  --text-dim: #5a6b78;
-  --text-faint: #93a3b0;
-  --border: #d7e3ed;
-  --border-strong: #c2d4e1;
-  --user-bubble: #e2eef7;
-  --accent: #3d7fb0;
-  --accent-text: #f2f7fb;
-  --danger: #c4503a;
-  --warn: #c8913a;
-  --code-bg: #0f2432;
-  --code-text: #dbe7f0;
+  /* 浅色主题：冷雾青底 + 深空墨青文字 + 科技蓝青强调 */
+  --bg: #eaf6fb;
+  --bg-elev: rgba(255, 255, 255, 0.86);
+  --sidebar-bg: #dff0f8;
+  --text: #0e2a36;
+  --text-dim: #4a6572;
+  --text-faint: #8aa2b0;
+  --border: #cfe6f0;
+  --border-strong: #b6d8e8;
+  --user-bubble: #def2f9;
+  --accent: #0aa7c2;
+  --accent-2: #19c8b8;
+  --accent-text: #04222c;
+  --danger: #d64f43;
+  --warn: #d99a2b;
+  --code-bg: #062028;
+  --code-text: #d8f6fb;
+
+  /* 科幻海洋氛围色：辉光 / 网格线 */
+  --glow: rgba(10, 167, 194, 0.28);
+  --grid: rgba(10, 167, 194, 0.04);
 
   --radius: 14px;
   --radius-sm: 9px;
@@ -31,32 +38,35 @@
     'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 
-  --shadow-sm: 0 1px 2px rgba(15, 36, 50, 0.05);
-  --shadow-md: 0 4px 16px rgba(15, 36, 50, 0.09);
+  --shadow-sm: 0 1px 2px rgba(6, 32, 40, 0.06);
+  --shadow-md: 0 6px 22px rgba(6, 32, 40, 0.12);
 }
 
-/* 暗色主题：跟随系统，只覆盖变量，其他样式无需改 */
-@media (prefers-color-scheme: dark) {
-  :root {
-    /* 暗色：深海蓝底 */
-    --bg: #0d1620;
-    --bg-elev: #142029;
-    --sidebar-bg: #0a121a;
-    --text: #e6eff7;
-    --text-dim: #9fb0be;
-    --text-faint: #66788a;
-    --border: #243645;
-    --border-strong: #33475a;
-    --user-bubble: #1d2e3d;
-    --accent: #72b6e4;
-    --accent-text: #0d1620;
-    --danger: #e07860;
-    --warn: #d8a24a;
-    --code-bg: #081018;
-    --code-text: #d3e0ea;
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.5);
-  }
+/* 深色主题：手动切换（<html data-theme="dark">），只覆盖变量 */
+[data-theme='dark'] {
+  /* 深色主题：近黑深空 + 青蓝霓虹强调 */
+  --bg: #050c14;
+  --bg-elev: rgba(12, 24, 34, 0.86);
+  --sidebar-bg: #040a10;
+  --text: #e2f6fb;
+  --text-dim: #8fb0bf;
+  --text-faint: #5d7785;
+  --border: #16303d;
+  --border-strong: #214455;
+  --user-bubble: #0f2836;
+  --accent: #22d3ee;
+  --accent-2: #2ee6c0;
+  --accent-text: #04141a;
+  --danger: #ff6b6b;
+  --warn: #ffb84d;
+  --code-bg: #02070d;
+  --code-text: #cdeef6;
+
+  --glow: rgba(34, 211, 238, 0.5);
+  --grid: rgba(34, 211, 238, 0.07);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 6px 24px rgba(0, 0, 0, 0.6);
 }
 
 * {
@@ -228,7 +238,13 @@ button {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  /* 科幻海洋底纹：顶部青色辉光 + 双向 40px 网格，颜色随主题自动变 */
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 90% 65% at 50% -12%, var(--glow), transparent 72%),
+    repeating-linear-gradient(to right, var(--grid) 0 1px, transparent 1px 32px),
+    repeating-linear-gradient(to bottom, var(--grid) 0 1px, transparent 1px 32px);
+  background-attachment: fixed;
 }
 
 .chat__header {
@@ -250,6 +266,35 @@ button {
   letter-spacing: -0.01em;
 }
 
+/* 主题切换按钮：靠右的胶囊，hover 时描边亮成强调色 + 一圈辉光 */
+.theme-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.theme-toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--glow);
+}
+
+.theme-toggle svg {
+  display: block;
+}
+
 .status-dot {
   font-size: 11px;
   color: var(--text-faint);
@@ -268,6 +313,7 @@ button {
 
 .status-dot--busy::before {
   background: var(--warn);
+  box-shadow: 0 0 8px var(--warn);
   animation: pulse 1.4s ease-in-out infinite;
 }
 
@@ -586,12 +632,15 @@ button {
   border-radius: 18px;
   padding: 9px 10px 9px 14px;
   box-shadow: var(--shadow-sm);
+  /* 半透明面板 + 背景模糊，让底纹隐约透出，强化科幻感 */
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .composer__box:focus-within {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-md);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-md), 0 0 0 3px var(--glow);
 }
 
 .composer__input {
@@ -641,12 +690,15 @@ button {
 }
 
 .btn--send {
-  background: var(--accent);
+  /* 科技蓝青渐变 + 外圈辉光 */
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
   color: var(--accent-text);
+  box-shadow: 0 0 14px var(--glow);
 }
 
 .btn--send:hover:not(:disabled) {
   transform: translateY(-1px);
+  box-shadow: 0 0 20px var(--glow);
 }
 
 .btn--stop {
@@ -699,6 +751,8 @@ button {
   padding: 20px 22px;
   overflow-y: auto;
   box-shadow: var(--shadow-md);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   animation: slide-in 0.18s ease;
 }
 
@@ -831,6 +885,9 @@ button {
   height: 100%;
   pointer-events: none;
   overflow: hidden;
+  /* 两端淡出：避免出现一条被硬切开的矩形色块 */
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
+          mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
 }
 .waves__layer {
   position: absolute;
@@ -838,7 +895,13 @@ button {
   right: 0;
   bottom: 0;
   height: 100%;
-  background-color: var(--accent);
+  /* 波峰实、往下渐隐，读起来像发光的浪尖而不是一整块色块 */
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--accent) 92%, transparent) 6%,
+    color-mix(in srgb, var(--accent) 40%, transparent) 58%,
+    transparent 100%
+  );
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='600'%20height='120'%20viewBox='0%200%20600%20120'%20preserveAspectRatio='none'%3E%3Cpath%20d='M0%2050%20C150%2010%20150%2090%20300%2050%20C450%2010%20450%2090%20600%2050%20L600%20120%20L0%20120%20Z'%20fill='white'/%3E%3C/svg%3E");
           mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='600'%20height='120'%20viewBox='0%200%20600%20120'%20preserveAspectRatio='none'%3E%3Cpath%20d='M0%2050%20C150%2010%20150%2090%20300%2050%20C450%2010%20450%2090%20600%2050%20L600%20120%20L0%20120%20Z'%20fill='white'/%3E%3C/svg%3E");
   -webkit-mask-repeat: repeat-x;
@@ -859,7 +922,7 @@ button {
 }
 
 /* 落点尺寸 */
-.chat-wave  { height: 26px; margin: 2px 0 6px; opacity: 0.85; }
+.chat-wave  { height: 26px; margin: 2px 0 6px; }
 .empty-wave { height: 54px; margin-top: 26px; }
 
 @media (max-width: 760px) {
