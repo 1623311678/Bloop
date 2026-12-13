@@ -15,6 +15,7 @@
  *   - 行内代码 `code`
  *   - 粗体 **text**
  *   - 换行（保留原始换行）
+ *   - LaTeX 降级：\(...\) / \times 等转成普通文本（不引入 KaTeX）
  */
 
 import type { ReactNode } from 'react';
@@ -41,6 +42,28 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
       </pre>
     </div>
   );
+}
+
+/** 模型偶尔会吐 LaTeX（尤其在算式上）。这里做轻量降级，避免原始 \(...\) 直接展示给用户 */
+function normalizeLatex(text: string): string {
+  if (!/\\[([\]]/.test(text)) return text;
+  return text
+    .replace(/\\\(/g, '')
+    .replace(/\\\)/g, '')
+    .replace(/\\\[/g, '')
+    .replace(/\\\]/g, '')
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1/$2')
+    .replace(/\\sqrt\{([^{}]+)\}/g, '√($1)')
+    .replace(/\\(times|div|cdot|pm|mp|approx|leq|geq|neq)/g, (_m, cmd: string) => {
+      const symbols: Record<string, string> = {
+        times: '×', div: '÷', cdot: '·', pm: '±', mp: '∓', approx: '≈', leq: '≤', geq: '≥', neq: '≠',
+      };
+      return symbols[cmd] ?? cmd;
+    })
+    .replace(/\\text\{([^{}]*)\}/g, '$1')
+    .replace(/\^\{([^{}]+)\}/g, '^$1')
+    .replace(/_\{([^{}]+)\}/g, '_$1')
+    .replace(/\\[,;:!]/g, '');
 }
 
 /** 行内格式：`代码` 和 **粗体** */
@@ -78,7 +101,7 @@ export function Markdown({ text }: { text: string }) {
         }
         if (!part.trim()) return null;
         // 普通文本：保留换行，逐个段落渲染
-        return <p key={index}>{renderInline(part)}</p>;
+        return <p key={index}>{renderInline(normalizeLatex(part))}</p>;
       })}
     </div>
   );
